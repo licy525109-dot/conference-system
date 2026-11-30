@@ -110,6 +110,24 @@ describe("Admin materials", () => {
     await assert.rejects(() => service.hardDeleteAsset(asset.data.id, currentAdmin), /会议邀请函/);
     assert.equal(prisma.assets.length, 1);
   });
+
+  it("protects an uploaded QR code used by a conference contact card", async () => {
+    const qrPath = "/uploads/materials/consultation.png";
+    const prisma = createMaterialsPrismaMock();
+    const service = new AdminMaterialsService(prisma);
+    const asset = await service.createAsset(
+      { name: "咨询二维码", usage: "conference_contact", url: `https://admin.example.com${qrPath}` },
+      undefined, "https://admin.example.com", currentAdmin
+    );
+    Object.assign(prisma.conferencePage, { findMany: async (args: { where: unknown }) => {
+      assert.deepEqual(args.where, { OR: [asset.data.url, qrPath].map((url) => ({
+        contentJson: { path: ["detailContact", "qrImageUrl"], equals: url }
+      })) });
+      return [{ conference: { id: "conference-1", title: "测试会议" } }];
+    } });
+    await assert.rejects(() => service.hardDeleteAsset(asset.data.id, currentAdmin), /会议咨询二维码/);
+    assert.equal(prisma.assets.length, 1);
+  });
 });
 
 function createDashboardPrismaMock() {
@@ -222,6 +240,9 @@ function createMaterialsPrismaMock(options: { referenced?: boolean } = {}) {
       findMany: async () => []
     },
     conference: {
+      findMany: async () => []
+    },
+    conferencePage: {
       findMany: async () => []
     },
     pageVersion: {

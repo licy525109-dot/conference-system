@@ -9,7 +9,7 @@
     >
       <template #actions>
       <div class="inline-actions">
-        <el-select v-model="conferenceId" placeholder="选择会议" style="width: 260px" @change="loadAll">
+        <el-select v-model="conferenceId" :disabled="writingDetail" placeholder="选择会议" style="width: 260px" @change="loadAll">
           <el-option v-for="item in conferences" :key="item.id" :label="item.title" :value="item.id" />
         </el-select>
         <el-button @click="goBack">返回列表</el-button>
@@ -165,15 +165,20 @@
         <div class="detail-tab-stack">
           <section class="form-panel">
             <ConferenceDetailRichTextEditor
+              v-if="conference.id === conferenceId"
               ref="detailRichTextEditorRef"
+              :key="conference.id"
               v-model="detailSections"
+              v-model:contact="detailContact"
               :title="conferenceForm.title"
               :subtitle="conferenceForm.subtitle"
               :cover-image="conferenceForm.coverImage"
               :saving="savingDetailContent"
+              :save-disabled="uploadingDetailImage || savingDetailImage || !hasPermission('conference:write')"
               :long-image-segments="detailImage.segments"
               @save="saveDetailContent"
               @choose-material="openDetailMaterialPicker('rich-text')"
+              @choose-contact-qr="openDetailMaterialPicker('contact-qr')"
             />
           </section>
 
@@ -210,11 +215,11 @@
 
           <el-progress v-if="uploadingDetailImage" :percentage="detailImageUploadProgress" :stroke-width="8" />
           <div class="detail-image-actions">
-            <el-button type="primary" :icon="Upload" :loading="uploadingDetailImage" @click="triggerDetailImageUpload">
+            <el-button type="primary" :icon="Upload" :loading="uploadingDetailImage" :disabled="writingDetail" @click="triggerDetailImageUpload">
               {{ detailImage.segments.length ? "替换长图" : "上传长图" }}
             </el-button>
-            <el-button :icon="FolderOpened" :disabled="uploadingDetailImage" @click="openDetailMaterialPicker('long-image')">从素材库选择</el-button>
-            <el-button v-if="detailImage.segments.length" type="danger" plain :icon="Delete" :disabled="uploadingDetailImage" @click="removeDetailImage">删除长图</el-button>
+            <el-button :icon="FolderOpened" :disabled="writingDetail" @click="openDetailMaterialPicker('long-image')">从素材库选择</el-button>
+            <el-button v-if="detailImage.segments.length" type="danger" plain :icon="Delete" :disabled="writingDetail" @click="removeDetailImage">删除长图</el-button>
           </div>
           </section>
         </div>
@@ -282,7 +287,7 @@
 
     <el-dialog
       v-model="detailMaterialVisible"
-      :title="detailMaterialTarget === 'rich-text' ? '选择详情内容图片' : '选择会议详情长图'"
+      :title="detailMaterialOptions[detailMaterialTarget].title"
       width="820px"
       @closed="detailMaterialTarget = 'long-image'"
     >
@@ -292,7 +297,7 @@
           <el-button :loading="detailMaterialLoading" @click="loadDetailMaterials">搜索</el-button>
         </div>
         <p class="form-help">
-          {{ detailMaterialTarget === "rich-text" ? "选择后会插入当前光标位置，保存详情后同步发布到 H5 和小程序。" : "选择已有素材时将作为一张完整详情图展示；超长源图建议使用“上传长图”，系统会自动压缩切片。" }}
+          {{ detailMaterialOptions[detailMaterialTarget].hint }}
         </p>
         <el-empty v-if="!detailMaterialLoading && detailMaterialAssets.length === 0" description="暂无可用图片素材" />
         <div v-else class="material-grid">
@@ -349,6 +354,7 @@ import { isConferenceDetailImageAsset, prepareConferenceDetailImage } from "../.
 import {
   hasConferenceDetailSectionsContract,
   hasConferenceDetailRichTextContract,
+  normalizeConferenceDetailContact,
   normalizeConferenceDetailContent,
   normalizeConferenceDetailRichText,
   normalizeConferenceDetailSections,
@@ -384,8 +390,15 @@ const detailImageInput = ref<HTMLInputElement | null>(null);
 const detailRichTextEditorRef = ref<{ insertImage: (url: string, alt?: string) => boolean } | null>(null);
 const uploadingDetailImage = ref(false);
 const detailImageUploadProgress = ref(0);
-const detailMaterialTarget = ref<"rich-text" | "long-image">("long-image");
+const detailMaterialOptions = {
+  "rich-text": { title: "选择详情内容图片", hint: "选择后会插入当前光标位置，保存详情后同步发布到 H5 和小程序。" },
+  "long-image": { title: "选择会议详情长图", hint: "选择已有素材时将作为一张完整详情图展示。超长源图可使用“上传长图”自动压缩切片。" },
+  "contact-qr": { title: "选择微信二维码", hint: "选择联系人的微信二维码原图，然后保存详情。" }
+};
+const detailMaterialTarget = ref<keyof typeof detailMaterialOptions>("long-image");
+const savingDetailImage = ref(false);
 const savingDetailContent = ref(false);
+const writingDetail = computed(() => uploadingDetailImage.value || savingDetailImage.value || savingDetailContent.value);
 const fieldTypes = ["TEXT", "TEXTAREA", "PHONE", "EMAIL", "SELECT", "RADIO", "CHECKBOX", "DATE"] as const;
 
 const conferenceForm = reactive({
@@ -412,6 +425,7 @@ const conferenceForm = reactive({
   showRemainingSeats: false
 });
 const detailImage = reactive(createEmptyDetailImage());
+const detailContact = ref(normalizeConferenceDetailContact({}));
 const detailSections = ref<DetailSectionDraft[]>([]);
 const skuForm = reactive({ id: "", name: "", description: "", priceCent: 0, groupPricingJson: null as GroupTicketPricing | null, stock: 0, status: "ACTIVE" });
 const fieldForm = reactive({
@@ -464,6 +478,7 @@ async function loadAll() {
       listSkus(conferenceId.value),
       listFormFields(conferenceId.value)
     ]);
+    if (detail.id !== conferenceId.value) return;
     selectedConference.value = detail;
     skus.value = skuResponse.items;
     fields.value = fieldResponse.items;
@@ -502,6 +517,7 @@ function syncConferenceForm() {
     showRemainingSeats: conference.value.showRemainingSeats ?? false
   });
   Object.assign(detailImage, normalizeDetailImage(contentJson));
+  detailContact.value = normalizeConferenceDetailContact(contentJson);
   if (hasConferenceDetailSectionsContract(contentJson)) {
     const savedSections = normalizeConferenceDetailSections(contentJson).items;
     detailSections.value = savedSections.map((section) => ({
@@ -772,7 +788,7 @@ async function handleDetailImageUpload(event: Event) {
   }
 }
 
-async function openDetailMaterialPicker(target: "rich-text" | "long-image" = "long-image") {
+async function openDetailMaterialPicker(target: keyof typeof detailMaterialOptions) {
   detailMaterialTarget.value = target;
   detailMaterialVisible.value = true;
   await loadDetailMaterials();
@@ -789,6 +805,11 @@ async function loadDetailMaterials() {
 }
 
 async function chooseDetailMaterial(asset: MaterialAsset) {
+  if (detailMaterialTarget.value === "contact-qr") {
+    detailContact.value = { ...detailContact.value, qrImageUrl: asset.url };
+    detailMaterialVisible.value = false;
+    return;
+  }
   if (detailMaterialTarget.value === "rich-text") {
     const inserted = detailRichTextEditorRef.value?.insertImage(asset.url, asset.name);
     if (!inserted) {
@@ -843,15 +864,23 @@ async function persistDetailImage() {
       updatedAt: new Date().toISOString()
     };
   }
-  const updated = await updateConference(conferenceId.value, { contentJson });
-  applyUpdatedConference(updated);
+  savingDetailImage.value = true;
+  try {
+    const updated = await updateConference(conferenceId.value, { contentJson });
+    applyUpdatedConference(updated);
+  } finally {
+    savingDetailImage.value = false;
+  }
 }
 
 async function saveDetailContent() {
-  if (!conferenceId.value || !conference.value) return;
+  if (!conference.value || conference.value.id !== conferenceId.value || writingDetail.value) return;
   savingDetailContent.value = true;
   try {
     const contentJson = { ...readRecord(conference.value.contentJson) };
+    const contact = normalizeConferenceDetailContact({ detailContact: detailContact.value });
+    if (contact.phone || contact.wechatId || contact.qrImageUrl) contentJson.detailContact = contact;
+    else delete contentJson.detailContact;
     const updatedAt = new Date().toISOString();
     const sectionItems = detailSections.value.map((section, index) => ({
       id: section.id,
@@ -871,6 +900,7 @@ async function saveDetailContent() {
     };
     const updated = await updateConference(conferenceId.value, { contentJson });
     applyUpdatedConference(updated);
+    detailContact.value = normalizeConferenceDetailContact(updated.contentJson);
     const savedSections = normalizeConferenceDetailSections(updated.contentJson).items;
     detailSections.value = savedSections.map((section) => ({
       id: section.id,

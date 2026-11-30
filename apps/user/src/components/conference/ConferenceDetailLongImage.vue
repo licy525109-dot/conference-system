@@ -4,12 +4,10 @@
       <view v-if="!loaded[index] && !failed[index]" class="loading" :style="placeholderStyle(segment)">
         <view class="loading-line" />
       </view>
-      <image
+      <ConferenceDetailImage
         v-show="!failed[index]"
-        class="image"
         :src="segment.url"
-        mode="widthFix"
-        lazy-load
+        :alt="'详情长图 ' + (index + 1)"
         @load="markLoaded(index)"
         @error="markFailed(index)"
       />
@@ -23,6 +21,7 @@
 
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
+import ConferenceDetailImage from "./ConferenceDetailImage.vue";
 import type { ConferenceDetailImageSegment } from "@/utils/conferenceDetail";
 
 const props = defineProps<{
@@ -69,8 +68,7 @@ function placeholderStyle(segment: ConferenceDetailImageSegment) {
 
 <style scoped>
 .long-image,
-.segment,
-.image {
+.segment {
   display: block;
   width: 100%;
 }
@@ -80,11 +78,6 @@ function placeholderStyle(segment: ConferenceDetailImageSegment) {
   min-height: 2rpx;
   overflow: hidden;
   background: #f4f5f3;
-}
-
-.image {
-  margin: 0;
-  padding: 0;
 }
 
 .loading {

@@ -1,13 +1,23 @@
 <template>
   <view v-if="renderable" class="conference-detail-rich-text" aria-label="会议详情内容">
-    <rich-text class="conference-detail-rich-text__content" :nodes="displayNodes" />
+    <template v-for="(part, index) in parts" :key="index">
+      <rich-text v-if="part.type === 'rich'" class="conference-detail-rich-text__content" :nodes="part.nodes" user-select />
+      <ConferenceDetailContactActions v-else-if="part.type === 'actions'" :actions="part.actions" :configured-contact="configuredContact" />
+      <ConferenceDetailImage v-else-if="part.type === 'image'" :src="part.src" :alt="part.alt" :image-style="part.style" />
+      <button v-else class="conference-detail-rich-text__preview" @click="previewDetailImage(part.src)">查看原图</button>
+    </template>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ConferenceDetailContactActions from "./ConferenceDetailContactActions.vue";
+import ConferenceDetailImage from "./ConferenceDetailImage.vue";
+import { buildDetailRichParts } from "@/utils/conferenceDetailActions";
+import { detailImageUrl, previewDetailImage } from "@/services/conference-contact";
 import {
   isConferenceDetailRichTextRenderable,
+  type ConferenceDetailContact,
   type ConferenceDetailRichTextContent,
   type ConferenceDetailRichTextElementNode,
   type ConferenceDetailRichTextNode
@@ -15,10 +25,11 @@ import {
 
 const props = defineProps<{
   content: ConferenceDetailRichTextContent;
+  configuredContact?: ConferenceDetailContact;
 }>();
 
 const renderable = computed(() => isConferenceDetailRichTextRenderable(props.content));
-const displayNodes = computed(() => props.content.nodes.map(applyDefaultStyles));
+const parts = computed(() => buildDetailRichParts(props.content.nodes.map(applyDefaultStyles)));
 
 const defaultStyles: Partial<Record<ConferenceDetailRichTextElementNode["name"], string>> = {
   p: "margin:0 0 18px;color:#344054;font-size:16px;line-height:1.82;overflow-wrap:anywhere",
@@ -47,6 +58,7 @@ function applyDefaultStyles(node: ConferenceDetailRichTextNode): ConferenceDetai
     ...node,
     attrs: {
       ...node.attrs,
+      ...(node.name === "img" && node.attrs.src ? { src: detailImageUrl(node.attrs.src) } : {}),
       ...(defaultStyle || configuredStyle ? { style: mergeStyles(defaultStyle, configuredStyle) } : {})
     },
     children: node.children.map(applyDefaultStyles)
@@ -80,5 +92,11 @@ function mergeStyles(base: string, override: string): string {
   width: 100%;
   color: #344054;
   overflow-wrap: anywhere;
+}
+
+.conference-detail-rich-text__preview {
+  margin: 8rpx 0 20rpx;
+  font-size: 26rpx;
+  color: var(--cms-primary-strong, #755820);
 }
 </style>

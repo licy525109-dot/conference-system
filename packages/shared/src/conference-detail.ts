@@ -78,6 +78,55 @@ export interface ConferenceDetailSections {
   items: ConferenceDetailSection[];
 }
 
+export interface ConferenceDetailContact {
+  name: string;
+  phone: string;
+  wechatId: string;
+  qrImageUrl: string;
+}
+
+function readContactFields(value: unknown): ConferenceDetailContact {
+  const source = readRecord(value);
+  return {
+    name: readString(source.name),
+    phone: readString(source.phone),
+    wechatId: readString(source.wechatId),
+    qrImageUrl: readString(source.qrImageUrl)
+  };
+}
+
+export function validateConferenceDetailContact(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return "请填写有效的联系方式";
+  const source = readRecord(value);
+  const contact = readContactFields(source);
+  if (Object.keys(contact).some((field) => source[field] !== undefined && typeof source[field] !== "string")) {
+    return "联系方式字段必须为文字";
+  }
+  if (contact.name.length > 40) return "联系人称呼最多 40 个字符";
+  const phoneDigits = contact.phone.replace(/[ ()-]/g, "");
+  if (contact.phone && (contact.phone.length > 32 || !/^\+?\d{5,20}$/.test(phoneDigits))) {
+    return "请填写有效电话号码，可包含区号、空格、括号或短横线";
+  }
+  if (contact.wechatId.length > 64 || /[\s\u0000-\u001f\u007f]/.test(contact.wechatId)) {
+    return "微信号最多 64 个字符，且不能包含空格或控制字符";
+  }
+  const qrUrl = contact.qrImageUrl;
+  if (qrUrl && (qrUrl.length > 2_000 || /[\\\s<>"\u0000-\u001f\u007f]/.test(qrUrl)
+    || !/^(?:https?:\/\/[^/?#]+(?:[/?#].*)?|\/(?!\/).+)$/i.test(qrUrl))) {
+    return "请使用已上传的微信二维码图片或有效的 HTTP(S) 图片地址";
+  }
+  if (contact.name && !contact.phone && !contact.wechatId && !qrUrl) {
+    return "请至少填写电话、微信号或上传微信二维码";
+  }
+  return null;
+}
+
+export function normalizeConferenceDetailContact(contentJson: unknown): ConferenceDetailContact {
+  const value = readRecord(contentJson).detailContact;
+  return readContactFields(validateConferenceDetailContact(value) ? undefined : value);
+}
+
 export interface ConferenceDetailContentBlock {
   id: string;
   enabled: boolean;

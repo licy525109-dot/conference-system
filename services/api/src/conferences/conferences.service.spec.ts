@@ -26,7 +26,8 @@ const conferences = [
     createdAt: new Date("2026-05-01T00:00:00.000Z"),
     page: {
       contentJson: {
-        blocks: [{ type: "heading", text: "Published Conference" }]
+        blocks: [{ type: "heading", text: "Published Conference" }],
+        detailContact: { name: "会务组", wechatId: "conference_test" }
       }
     },
     skus: [
@@ -212,7 +213,8 @@ describe("ConferencesService", () => {
 
     assert.equal(response.data.id, "published-conf");
     assert.deepEqual(response.data.contentJson, {
-      blocks: [{ type: "heading", text: "Published Conference" }]
+      blocks: [{ type: "heading", text: "Published Conference" }],
+      detailContact: { name: "会务组", wechatId: "conference_test" }
     });
     await assert.rejects(() => service.detail("draft-conf"), NotFoundException);
     await assert.rejects(() => service.detail("closed-conf"), NotFoundException);

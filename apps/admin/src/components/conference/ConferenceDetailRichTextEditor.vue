@@ -7,11 +7,22 @@
         <p>按需新增栏目，每个栏目都可以独立编辑文字和图片，保存后同步用于 H5 和小程序。</p>
       </div>
       <div class="header-actions">
+        <el-button :aria-expanded="contactVisible" aria-controls="detail-contact-form" @click="contactVisible = !contactVisible">联系方式</el-button>
         <el-button :icon="FolderOpened" @click="emit('choose-material')">素材库</el-button>
         <el-button :icon="View" @click="previewVisible = true">预览</el-button>
-        <el-button type="primary" :icon="Check" :loading="saving" @click="emit('save')">保存详情</el-button>
+        <el-button type="primary" :icon="Check" :loading="saving" :disabled="uploadingQr || saveDisabled" @click="requestSave">保存详情</el-button>
       </div>
     </header>
+
+    <ConferenceDetailContactForm
+      v-show="contactVisible"
+      id="detail-contact-form"
+      :model-value="contact"
+      :disabled="saving || saveDisabled"
+      @update:model-value="emit('update:contact', $event)"
+      @uploading="uploadingQr = $event"
+      @choose-material="emit('choose-contact-qr')"
+    />
 
     <div class="section-manager">
       <div class="section-manager__tabs" role="tablist" aria-label="详情栏目">
@@ -63,6 +74,7 @@
         :title="`${title || '会议详情'} · ${activeSection?.title || '活动详情'}`"
         :subtitle="subtitle"
         :cover-image="coverImage"
+        :contact="contact"
         :long-image-segments="longImageSegments"
       />
     </el-drawer>
@@ -74,6 +86,7 @@ import "@wangeditor/editor/dist/css/style.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ArrowLeft, ArrowRight, Check, Delete, FolderOpened, Plus, View } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { validateConferenceDetailContact, type ConferenceDetailContact } from "@conference/shared";
 import {
   createEditor,
   createToolbar,
@@ -84,6 +97,7 @@ import {
 import { createMaterial } from "../../services/admin";
 import { isConferenceDetailImageAsset } from "../../utils/conferenceDetailImage";
 import ConferenceDetailRichTextPreview from "./ConferenceDetailRichTextPreview.vue";
+import ConferenceDetailContactForm from "./ConferenceDetailContactForm.vue";
 
 const props = withDefaults(defineProps<{
   modelValue: DetailSectionDraft[];
@@ -91,6 +105,8 @@ const props = withDefaults(defineProps<{
   subtitle?: string;
   coverImage?: string;
   saving?: boolean;
+  saveDisabled?: boolean;
+  contact: ConferenceDetailContact;
   longImageSegments?: Array<{ url: string }>;
 }>(), {
   title: "",
@@ -102,8 +118,10 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   "update:modelValue": [value: DetailSectionDraft[]];
+  "update:contact": [value: ConferenceDetailContact];
   save: [];
   "choose-material": [];
+  "choose-contact-qr": [];
 }>();
 
 const editorRef = shallowRef<IDomEditor | null>(null);
@@ -114,6 +132,8 @@ const sections = ref<DetailSectionDraft[]>([]);
 const activeSectionId = ref("");
 const draftHtml = ref("");
 const previewVisible = ref(false);
+const contactVisible = ref(false);
+const uploadingQr = ref(false);
 const activeSectionIndex = computed(() => sections.value.findIndex((section) => section.id === activeSectionId.value));
 const activeSection = computed(() => sections.value[activeSectionIndex.value] ?? sections.value[0] ?? null);
 
@@ -234,6 +254,16 @@ async function uploadEditorImage(
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "图片上传失败");
   }
+}
+
+function requestSave() {
+  const message = validateConferenceDetailContact(props.contact);
+  if (message) {
+    contactVisible.value = true;
+    ElMessage.warning(message);
+    return;
+  }
+  emit("save");
 }
 
 function insertImage(url: string, alt = "会议详情图片") {

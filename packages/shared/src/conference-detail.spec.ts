@@ -5,15 +5,45 @@ import {
   hasConferenceDetailSectionsContract,
   isConferenceDetailBlockRenderable,
   isConferenceDetailRichTextRenderable,
+  normalizeConferenceDetailContact,
   normalizeConferenceDetailContent,
   normalizeConferenceDetailRichText,
   normalizeConferenceDetailSections,
   serializeConferenceDetailRichText,
   serializeConferenceDetailSections,
-  serializeConferenceDetailContent
+  serializeConferenceDetailContent,
+  validateConferenceDetailContact
 } from "./conference-detail";
 
 describe("conference detail content contract", () => {
+  it("reads an optional conference contact without interpreting unrelated content", () => {
+    const empty = { name: "", phone: "", wechatId: "", qrImageUrl: "" };
+    assert.deepEqual(normalizeConferenceDetailContact({ phone: "12345", detailRichText: {} }), empty);
+    assert.deepEqual(normalizeConferenceDetailContact(null), empty);
+    const contact = {
+      name: "会务组", phone: "+86 (021) 5555-1234", wechatId: "test-contact", qrImageUrl: "/uploads/qr.png"
+    };
+    assert.deepEqual(normalizeConferenceDetailContact({ detailContact: { ...contact, name: "  会务组  " } }), contact);
+    for (const channel of ["phone", "wechatId", "qrImageUrl"] as const) {
+      const single = { [channel]: contact[channel] };
+      assert.equal(validateConferenceDetailContact(single), null);
+      assert.deepEqual(normalizeConferenceDetailContact({ detailContact: single }), { ...empty, ...single });
+    }
+    assert.equal(validateConferenceDetailContact({ qrImageUrl: "https://cdn.example.org/qr.png?size=320" }), null);
+  });
+
+  it("rejects malformed contact actions and keeps blank contacts removable", () => {
+    assert.equal(validateConferenceDetailContact({ phone: "  " }), null);
+    for (const value of [
+      [], { name: "仅称呼" }, { phone: 12345 }, { phone: "*#12345#" },
+      { wechatId: "wx invalid" }, { wechatId: "x".repeat(65) },
+      { qrImageUrl: "javascript:alert(1)" }, { qrImageUrl: "//invalid.example/qr" }
+    ]) {
+      assert.ok(validateConferenceDetailContact(value));
+      assert.deepEqual(normalizeConferenceDetailContact({ detailContact: value }), normalizeConferenceDetailContact({}));
+    }
+  });
+
   it("normalizes, orders and constrains cross-platform content blocks", () => {
     const content = normalizeConferenceDetailContent({
       detailContent: {

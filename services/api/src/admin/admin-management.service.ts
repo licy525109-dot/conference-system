@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
-import { parseGroupTicketPricing, type GroupTicketPricing } from "@conference/shared";
+import {
+  normalizeConferenceDetailContact,
+  parseGroupTicketPricing,
+  validateConferenceDetailContact,
+  type GroupTicketPricing
+} from "@conference/shared";
 import {
   AuditAction,
   CheckInStatus,
@@ -2441,9 +2446,23 @@ function parseConferenceInput(input: unknown, partial: boolean) {
     showRegistrationCount: readOptionalBoolean(body, "showRegistrationCount"),
     showRemainingSeats: readOptionalBoolean(body, "showRemainingSeats"),
     sortOrder: readOptionalNonNegativeInt(body, "sortOrder"),
-    contentJson: readOptionalJsonObject(body, "contentJson"),
+    contentJson: readConferenceContent(body),
     styleJson: readOptionalJsonObject(body, "styleJson")
   };
+}
+
+function readConferenceContent(body: Record<string, unknown>): Prisma.InputJsonObject | undefined {
+  const content = readOptionalJsonObject(body, "contentJson");
+  if (!content || !Object.hasOwn(content, "detailContact")) return content;
+
+  const { detailContact, ...otherContent } = content;
+  const error = validateConferenceDetailContact(detailContact);
+  if (error) throw new BadRequestException(error);
+
+  const contact = normalizeConferenceDetailContact(content);
+  return contact.phone || contact.wechatId || contact.qrImageUrl
+    ? { ...otherContent, detailContact: { ...contact } }
+    : otherContent;
 }
 
 function validateConferenceDateInput(
