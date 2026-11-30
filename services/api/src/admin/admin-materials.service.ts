@@ -265,13 +265,20 @@ export class AdminMaterialsService {
   }
 
   private async listAssetReferences(asset: { id: string; url: string }) {
-    const [productsByMaterial, productImagesByMaterial, productsByUrl, productImagesByUrl, conferences, pageVersions, themes, tabbarItems, memberBenefits, wecomGroups, invitations] =
+    const contactQrUrls = [asset.url];
+    const uploadPath = uploadedMaterialUrlPath(asset.url);
+    if (uploadPath && uploadPath !== asset.url) contactQrUrls.push(uploadPath);
+    const [productsByMaterial, productImagesByMaterial, productsByUrl, productImagesByUrl, conferences, contactPages, pageVersions, themes, tabbarItems, memberBenefits, wecomGroups, invitations] =
       await this.prisma.$transaction([
         this.prisma.product.findMany({ where: { coverMaterialId: asset.id }, select: { id: true, title: true } }),
         this.prisma.productImage.findMany({ where: { materialId: asset.id }, select: { id: true, product: { select: { title: true } } } }),
         this.prisma.product.findMany({ where: { coverImageUrl: asset.url }, select: { id: true, title: true } }),
         this.prisma.productImage.findMany({ where: { url: asset.url }, select: { id: true, product: { select: { title: true } } } }),
         this.prisma.conference.findMany({ where: { coverImageUrl: asset.url }, select: { id: true, title: true } }),
+        this.prisma.conferencePage.findMany({
+          where: { OR: contactQrUrls.map((url) => ({ contentJson: { path: ["detailContact", "qrImageUrl"], equals: url } })) },
+          select: { conference: { select: { id: true, title: true } } }
+        }),
         this.prisma.pageVersion.findMany({ select: { id: true, title: true, status: true, components: true, themeJson: true, template: { select: { title: true, pageKey: true } } } }),
         this.prisma.activeThemeConfig.findMany({ select: { id: true, scope: true, configJson: true } }),
         this.prisma.tabBarItem.findMany({ where: { OR: [{ iconUrl: asset.url }, { selectedIconUrl: asset.url }] }, select: { id: true, title: true, pageKey: true } }),
@@ -285,6 +292,7 @@ export class AdminMaterialsService {
       ...productsByUrl.map((item) => referenceItem("商品封面 URL", item.id, item.title)),
       ...productImagesByUrl.map((item) => referenceItem("商品详情图 URL", item.id, item.product?.title)),
       ...conferences.map((item) => referenceItem("会议封面", item.id, item.title)),
+      ...contactPages.map(({ conference }) => referenceItem("会议咨询二维码", conference.id, conference.title)),
       ...pageVersions.filter((item) => jsonMentionsMaterial(item.components, asset) || jsonMentionsMaterial(item.themeJson, asset)).map((item) => referenceItem("CMS 页面版本", item.id, `${item.template?.title || item.title} / ${item.status}`)),
       ...themes.filter((item) => jsonMentionsMaterial(item.configJson, asset)).map((item) => referenceItem("主题配置", item.id, item.scope)),
       ...tabbarItems.map((item) => referenceItem("底部导航图标", item.id, `${item.title} / ${item.pageKey}`)),
@@ -509,10 +517,15 @@ function jsonMentionsMaterial(value: unknown, asset: { id: string; url: string }
 }
 function invitationMentionsMaterial(value: unknown, asset: { id: string; url: string }): boolean {
   if (jsonMentionsMaterial(value, asset)) return true;
+  const path = uploadedMaterialUrlPath(asset.url);
+  return path !== null && JSON.stringify(value ?? "").includes(path);
+}
+
+function uploadedMaterialUrlPath(url: string): string | null {
   try {
-    const path = new URL(asset.url).pathname;
-    return path.startsWith('/uploads/materials/') && JSON.stringify(value ?? '').includes(path);
-  } catch { return false; }
+    const path = new URL(url).pathname;
+    return path.startsWith("/uploads/materials/") ? path : null;
+  } catch { return null; }
 }
 
 function referenceItem(type: string, id: string, name?: string | null) {

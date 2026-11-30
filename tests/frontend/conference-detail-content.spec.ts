@@ -18,7 +18,7 @@ test("conference detail renders polished content, real ticket selection, and cle
   await expect(page.locator(".conference-detail-rich-text")).toContainText("费用包含");
   await expect(page.locator(".conference-detail-rich-text")).toContainText("会期资料包");
   await expect(page.locator(".conference-detail-rich-text img")).toBeVisible();
-  await expect(page.locator(".long-image .image")).toBeVisible();
+  await expect(page.getByAltText("详情长图 1")).toBeVisible();
   await expect(page.locator(".custom-tabbar")).toBeVisible();
   await expect(page.locator(".bar.with-tabbar")).toBeVisible();
 
@@ -84,7 +84,109 @@ test("admin detail editor reloads the full conference contract instead of the li
   await expect(page).toHaveScreenshot("admin-conference-detail-editor.png", { fullPage: true, maxDiffPixelRatio: 0.02 });
 });
 
-async function installUserFixtures(page: Page): Promise<void> {
+test("organizer contact survives editing and can be copied on mobile", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const savedBodies: Array<Record<string, unknown>> = [];
+  await installAdminFixtures(page, [], savedBodies);
+  await page.addInitScript(() => localStorage.setItem("conference_admin_token", "conference-detail-admin"));
+  await page.goto(`http://localhost:5174/#/conferences/config?id=${conferenceId}`);
+  await page.getByRole("tab", { name: "详情内容" }).click();
+  const form = page.getByRole("region", { name: "报名咨询联系方式" });
+  const toggle = page.getByRole("button", { name: "联系方式", exact: true });
+  const wechat = form.getByLabel("微信号", { exact: true });
+  await toggle.click();
+  await form.getByLabel("联系人称呼").fill("测试会务组");
+  await form.getByLabel("联系电话").fill("13800000001");
+  await form.getByRole("button", { name: "填入手机号" }).click();
+  await expect(wechat).toHaveValue("13800000001");
+  await wechat.fill("meeting_help");
+  await page.route("**/api/admin/materials", route => ok(route, { id: "test-qr", url: detailImage }));
+  await form.getByLabel("上传微信二维码图片").setInputFiles({
+    name: "contact-qr.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WmQAAAAASUVORK5CYII=", "base64")
+  });
+  await expect(form.getByAltText("当前微信二维码")).toHaveAttribute("src", detailImage);
+  await page.getByRole("button", { name: "保存详情" }).click();
+  await expect.poll(() => savedBodies.length).toBe(1);
+  const savedContent = savedBodies[0].contentJson as Record<string, unknown>;
+  expect(savedContent.detailContact).toEqual({
+    name: "测试会务组", phone: "13800000001", wechatId: "meeting_help", qrImageUrl: detailImage
+  });
+  expect(savedContent.detailLongImage).toBeTruthy();
+
+  const mobile = await context.newPage();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost:5173" });
+  await installUserFixtures(mobile, () => savedBodies[savedBodies.length - 1].contentJson);
+  await mobile.goto(`/#/pages/conference/detail?id=${conferenceId}`);
+  await expect(mobile.getByText("测试会务组", { exact: true })).toBeVisible();
+  await expect(mobile.getByText("拨打电话", { exact: true })).toBeVisible();
+  await mobile.getByText("复制微信号", { exact: true }).click();
+  await expect.poll(() => mobile.evaluate(() => navigator.clipboard.readText())).toBe("meeting_help");
+  await mobile.getByAltText("咨询微信二维码").click();
+  await expect(mobile.locator("uni-movable-view img")).toHaveAttribute("src", detailImage);
+  await mobile.keyboard.press("Escape");
+
+  await page.bringToFront();
+  await page.reload();
+  await page.getByRole("tab", { name: "详情内容" }).click();
+  await toggle.click();
+  await expect(wechat).toHaveValue("meeting_help");
+  await expect(form.getByAltText("当前微信二维码")).toBeVisible();
+  await form.getByLabel("联系人称呼").fill("");
+  await form.getByLabel("联系电话").fill("");
+  await wechat.fill("");
+  await form.getByRole("button", { name: "移除二维码" }).click();
+  await page.getByRole("button", { name: "保存详情" }).click();
+  await expect.poll(() => savedBodies.length).toBe(2);
+  expect(savedBodies[1].contentJson).not.toHaveProperty("detailContact");
+  await mobile.reload();
+  await expect(mobile.locator(".conference-detail-rich-text")).toContainText("费用包含");
+  await expect(mobile.getByText("复制微信号", { exact: true })).toHaveCount(0);
+});
+
+test("existing rich text marked 同微信号 offers calling and copies the phone as WeChat ID", async ({ page, context }) => {
+  const text = "报名咨询：周老师 13800000002（同微信号）";
+  const content = { detailRichText: {
+    version: 1, html: `<p>${text}</p>`, nodes: [{ name: "p", attrs: {}, children: [{ type: "text", text }] }]
+  } };
+  await installUserFixtures(page, () => content);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost:5173" });
+  await page.goto(`/#/pages/conference/detail?id=${conferenceId}`);
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    // Capture the handset request without starting a call on the test device.
+    type DialInterceptor = { invoke(options: { phoneNumber: string }): boolean };
+    const runtime = (window as unknown as { uni: { addInterceptor(name: string, hooks: DialInterceptor): void } }).uni;
+    runtime.addInterceptor("makePhoneCall", {
+      invoke(options: { phoneNumber: string }) {
+        document.body.dataset.requestedNumber = options.phoneNumber;
+        return false;
+      }
+    });
+  });
+  await page.getByText("拨打电话", { exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-requested-number", "13800000002");
+  await page.getByText("复制微信号", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("13800000002");
+});
+
+test("a QR-only meeting hides phone actions from an unpublished section", async ({ page }) => {
+  const text = "咨询电话 13800000003（同微信号）";
+  const rich = { version: 1, html: `<p>${text}</p>`, nodes: [{ name: "p", attrs: {}, children: [{ type: "text", text }] }] };
+  await installUserFixtures(page, () => ({
+    detailContact: { qrImageUrl: detailImage },
+    detailSections: { version: 1, items: [{ id: "hidden", title: "旧咨询", enabled: false, sort: 10, content: rich }] },
+    detailRichText: rich
+  }));
+  await page.goto(`/#/pages/conference/detail?id=${conferenceId}`);
+  await expect(page.getByAltText("咨询微信二维码")).toBeVisible();
+  await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+  await expect(page.getByText("拨打电话", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("复制微信号", { exact: true })).toHaveCount(0);
+});
+
+async function installUserFixtures(page: Page, getContent: () => unknown = contentJson): Promise<void> {
   const user = {
     id: "user-detail-visual", openid: "mock_detail-visual", nickname: "测试嘉宾",
     realName: "测试嘉宾", phone: "13800008888", phoneVerifiedAt: now, registrationReady: true
@@ -95,7 +197,7 @@ async function installUserFixtures(page: Page): Promise<void> {
     if (path === "/api/auth/me") return ok(route, { user });
     if (path === "/api/app/theme") return ok(route, { scope: "conference-detail", config: theme(), publishedAt: null, updatedAt: now });
     if (path === "/api/app/tabbar") return ok(route, tabbar());
-    if (path === `/api/conferences/${conferenceId}`) return ok(route, publicConference());
+    if (path === `/api/conferences/${conferenceId}`) return ok(route, { ...publicConference(), contentJson: getContent() });
     if (path === `/api/conferences/${conferenceId}/form`) return ok(route, { formId: "form-visual", title: "报名信息", description: null, fields: [] });
     if (path === "/api/pages/registration-form/published") return ok(route, null);
     return ok(route, {});
@@ -129,7 +231,7 @@ async function installAdminFixtures(
     }
     if (path === `/api/admin/conferences/${conferenceId}`) {
       detailRequests.push(path);
-      return ok(route, adminConferenceDetail());
+      return ok(route, { ...adminConferenceDetail(), contentJson: savedBodies.at(-1)?.contentJson ?? contentJson() });
     }
     if (path === `/api/admin/conferences/${conferenceId}/skus`) return ok(route, { items: [] });
     if (path === `/api/admin/conferences/${conferenceId}/form-fields`) return ok(route, { items: [] });

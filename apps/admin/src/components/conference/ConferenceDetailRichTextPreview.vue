@@ -18,11 +18,19 @@
           <h4>{{ title || "会议标题" }}</h4>
           <p v-if="subtitle">{{ subtitle }}</p>
         </div>
+        <section v-if="contact.phone || contact.wechatId || contact.qrImageUrl" class="preview-contact">
+          <h4>报名咨询 <small v-if="contact.name">{{ contact.name }}</small></h4>
+          <div v-if="contact.phone"><span>电话<br />{{ contact.phone }}</span><b>拨打电话</b></div>
+          <div v-if="contact.wechatId"><span>微信号<br />{{ contact.wechatId }}</span><b>复制微信号</b></div>
+          <div v-if="contact.qrImageUrl" class="preview-contact__qr">
+            <img :src="conferenceDetailImageUrl(contact.qrImageUrl)" alt="咨询微信二维码" /><span>扫码加微信</span>
+          </div>
+        </section>
         <div v-if="safeHtml" class="preview-rich-text" v-html="safeHtml" />
         <div v-for="segment in longImageSegments" :key="segment.url" class="preview-long-image">
           <img :src="segment.url" alt="详情长图" />
         </div>
-        <div v-if="!safeHtml && longImageSegments.length === 0" class="preview-empty">
+        <div v-if="!safeHtml && !contact.phone && !contact.wechatId && !contact.qrImageUrl && longImageSegments.length === 0" class="preview-empty">
           <strong>还没有详情内容</strong>
           <span>在左侧编辑文字或插入图片后，这里会立即显示。</span>
         </div>
@@ -37,10 +45,13 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import type { ConferenceDetailContact } from "@conference/shared";
+import { conferenceDetailImageUrl } from "../../utils/conferenceDetailImage";
 import { createConferenceDetailRichText, isConferenceDetailEditorEmpty } from "../../utils/conferenceDetailRichText";
 
 const props = withDefaults(defineProps<{
   html: string;
+  contact: ConferenceDetailContact;
   title?: string;
   subtitle?: string;
   coverImage?: string;
@@ -172,6 +183,14 @@ const safeHtml = computed(() => isConferenceDetailEditorEmpty(props.html)
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
+
+.preview-contact { margin: 12px; padding: 16px; background: white; border-radius: 8px; }
+.preview-contact h4 { margin: 0 0 8px; font-size: 16px; }
+.preview-contact small, .preview-contact span { font-size: 13px; overflow-wrap: anywhere; }
+.preview-contact div { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.preview-contact b { flex: none; border-radius: 6px; padding: 8px; background: #f4f0e6; color: #755820; font-size: 12px; }
+.preview-contact .preview-contact__qr { justify-content: flex-start; }
+.preview-contact img { display: block; width: 96px; height: 96px; object-fit: contain; }
 
 .preview-rich-text :deep(h1),
 .preview-rich-text :deep(h2),

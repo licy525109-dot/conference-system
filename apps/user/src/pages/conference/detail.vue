@@ -24,7 +24,9 @@
           @open-tickets="openTicketSelector"
         />
 
-        <view v-if="detailSections.length" class="detail-section" aria-label="会议详情栏目">
+        <ConferenceDetailContact v-if="hasDetailContact" :contact="detailContact" />
+
+        <view v-if="detailSections.length && (!hasDetailContact || hasSectionContent)" class="detail-section" aria-label="会议详情栏目">
           <scroll-view v-if="detailSections.length > 1" class="detail-section-nav" scroll-x :show-scrollbar="false">
             <view class="detail-section-nav__inner">
               <button
@@ -43,7 +45,7 @@
               <text class="detail-section__subtitle">主办方发布的图文内容</text>
             </view>
           </view>
-          <ConferenceDetailRichText v-if="activeDetailSectionRenderable" :content="activeDetailSectionContent" />
+          <ConferenceDetailRichText v-if="activeDetailSectionRenderable" :content="activeDetailSectionContent" :configured-contact="detailContact" />
           <ConferenceDetailLongImage v-if="showLongImageInActiveSection" :segments="detailLongImageSegments" />
           <view v-if="!activeDetailSectionRenderable && !showLongImageInActiveSection" class="detail-section__empty">
             <wd-icon name="info-circle" size="24px" />
@@ -51,17 +53,18 @@
           </view>
         </view>
 
-        <view v-else class="detail-section" aria-label="活动详情">
+        <view v-else-if="!detailSections.length && (!hasDetailContact || detailHasContent)" class="detail-section" aria-label="活动详情">
           <view class="detail-section__header">
             <view>
               <text class="detail-section__title">活动详情</text>
               <text class="detail-section__subtitle">主办方发布的图文内容</text>
             </view>
           </view>
-          <ConferenceDetailRichText v-if="detailRichTextRenderable" :content="detailRichText" />
+          <ConferenceDetailRichText v-if="detailRichTextRenderable" :content="detailRichText" :configured-contact="detailContact" />
           <ConferenceDetailContent
             v-else-if="!hasDetailRichText && detailContentBlocks.length"
             :blocks="detailContentBlocks"
+            :configured-contact="detailContact"
             @action="handleDetailAction"
           />
           <ConferenceDetailLongImage v-if="detailLongImage" :segments="detailLongImage.segments" />
@@ -100,6 +103,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { onLoad, onShareAppMessage } from "@dcloudio/uni-app";
+import ConferenceDetailContact from "@/components/conference/ConferenceDetailContact.vue";
 import ConferenceDetailContent from "@/components/conference/ConferenceDetailContent.vue";
 import ConferenceDetailLongImage from "@/components/conference/ConferenceDetailLongImage.vue";
 import ConferenceDetailOverview from "@/components/conference/ConferenceDetailOverview.vue";
@@ -120,7 +124,9 @@ import { normalizeConferenceDetailLongImage } from "@/utils/conferenceDetail";
 import {
   hasConferenceDetailSectionsContract,
   hasConferenceDetailRichTextContract,
+  isConferenceDetailBlockRenderable,
   isConferenceDetailRichTextRenderable,
+  normalizeConferenceDetailContact,
   normalizeConferenceDetailContent,
   normalizeConferenceDetailRichText,
   normalizeConferenceDetailSections,
@@ -146,14 +152,16 @@ const activeDetailSectionId = ref("");
 const registrationLoginLoading = ref(false);
 
 const pageStyle = computed(() => createCmsThemeVars(theme.value));
+const detailContact = computed(() => normalizeConferenceDetailContact(conference.value?.contentJson));
+const hasDetailContact = computed(() => Boolean(detailContact.value.phone || detailContact.value.wechatId || detailContact.value.qrImageUrl));
 const detailLongImage = computed(() => normalizeConferenceDetailLongImage(conference.value?.contentJson));
-const detailRichText = computed(() => normalizeConferenceDetailRichText(conference.value?.contentJson));
+const configuredSections = computed(() => hasConferenceDetailSectionsContract(conference.value?.contentJson)
+  ? normalizeConferenceDetailSections(conference.value?.contentJson).items : []);
+// The legacy mirror may contain the first disabled section when all sections have been hidden.
+const detailRichText = computed(() => normalizeConferenceDetailRichText(configuredSections.value.length ? null : conference.value?.contentJson));
 const hasDetailRichText = computed(() => hasConferenceDetailRichTextContract(conference.value?.contentJson));
 const detailRichTextRenderable = computed(() => isConferenceDetailRichTextRenderable(detailRichText.value));
-const detailSections = computed(() => {
-  if (!hasConferenceDetailSectionsContract(conference.value?.contentJson)) return [];
-  return normalizeConferenceDetailSections(conference.value?.contentJson).items.filter((section) => section.enabled);
-});
+const detailSections = computed(() => configuredSections.value.filter(section => section.enabled));
 const activeDetailSection = computed<ConferenceDetailSection | null>(() =>
   detailSections.value.find((section) => section.id === activeDetailSectionId.value) ?? detailSections.value[0] ?? null
 );
@@ -163,11 +171,14 @@ const activeDetailSectionRenderable = computed(() => activeDetailSection.value
   : false
 );
 const detailLongImageSegments = computed(() => detailLongImage.value?.segments ?? []);
+const hasSectionContent = computed(() => detailLongImageSegments.value.length > 0 ||
+  detailSections.value.some(section => isConferenceDetailRichTextRenderable(section.content)));
 const showLongImageInActiveSection = computed(() => Boolean(
   detailLongImage.value?.segments.length
   && activeDetailSection.value?.id === detailSections.value[0]?.id
 ));
-const detailContentBlocks = computed(() => normalizeConferenceDetailContent(conference.value?.contentJson).blocks);
+const detailContentBlocks = computed(() => configuredSections.value.length ? [] :
+  normalizeConferenceDetailContent(conference.value?.contentJson).blocks.filter(isConferenceDetailBlockRenderable));
 const detailHasContent = computed(() => detailRichTextRenderable.value || (!hasDetailRichText.value && detailContentBlocks.value.length > 0) || Boolean(detailLongImage.value?.segments.length));
 const registrationSkus = computed(() => {
   const skus = conference.value?.skus;

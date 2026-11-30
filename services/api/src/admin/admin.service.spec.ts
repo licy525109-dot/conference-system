@@ -137,6 +137,27 @@ describe("Admin management", () => {
     assert.equal(prisma.conferences[0]?.showRemainingSeats, true);
   });
 
+  it("saves and removes the consultation card alongside existing detail content", async () => {
+    const service = new AdminManagementService(createPrismaMock());
+    const detailSections = { version: 1, items: [] };
+    await service.updateConference("conference-1", {
+      contentJson: { detailSections, detailContact: { wechatId: "  conference_test  " } }
+    }, currentAdmin);
+    const saved = await service.getConference("conference-1");
+    assert.deepEqual((saved.data as ConferenceRecord["page"]).contentJson, {
+      detailSections,
+      detailContact: { name: "", phone: "", wechatId: "conference_test", qrImageUrl: "" }
+    });
+    await assert.rejects(() => service.updateConference("conference-1", {
+      contentJson: { detailContact: { phone: "#12345" } }
+    }, currentAdmin), BadRequestException);
+    assert.deepEqual((await service.getConference("conference-1")).data, saved.data);
+    const cleared = await service.updateConference("conference-1", {
+      contentJson: { detailSections, detailContact: {} }
+    }, currentAdmin);
+    assert.deepEqual((cleared.data as ConferenceRecord["page"]).contentJson, { detailSections });
+  });
+
   it("rejects non-integer or negative SKU price", async () => {
     const service = new AdminManagementService(createPrismaMock());
 
@@ -974,7 +995,12 @@ function createPrismaMock() {
         return conference;
       },
       findUnique: async (args: { where: { id?: string } }) => conferences.find((conference) => conference.id === args.where.id) ?? null,
-      update: async (args: { where: { id: string }; data: { status?: ConferenceStatus; registrationStartsAt?: Date | null; registrationEndsAt?: Date | null; checkInEnabled?: boolean; checkInStartsAt?: Date | null; checkInEndsAt?: Date | null; checkInMethods?: unknown; checkInFieldBindings?: unknown } }) => {
+      update: async (args: {
+        where: { id: string };
+        data: Partial<Omit<ConferenceRecord, "page">> & {
+          page?: { upsert: { update: { contentJson?: unknown } } };
+        };
+      }) => {
         const conference = conferences.find((item) => item.id === args.where.id);
         if (!conference) {
           throw new Error("missing conference");
@@ -982,6 +1008,8 @@ function createPrismaMock() {
         if (args.data.status) {
           conference.status = args.data.status;
         }
+        const pageUpdate = args.data.page?.upsert.update;
+        if (pageUpdate && "contentJson" in pageUpdate) conference.page.contentJson = pageUpdate.contentJson;
         if ("registrationStartsAt" in args.data) conference.registrationStartsAt = args.data.registrationStartsAt ?? null;
         if ("registrationEndsAt" in args.data) conference.registrationEndsAt = args.data.registrationEndsAt ?? null;
         if (typeof args.data.checkInEnabled === "boolean") {

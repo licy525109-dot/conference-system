@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "../config";
+
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 48_000_000;
@@ -68,6 +70,10 @@ export async function prepareConferenceDetailImage(file: File): Promise<Prepared
 
 export function isConferenceDetailImageAsset(fileType: string, url: string): boolean {
   return ACCEPTED_IMAGE_TYPES.has(fileType) || /\.(jpe?g|png|webp)(\?|$)/i.test(url);
+}
+
+export function conferenceDetailImageUrl(url: string): string {
+  return url.startsWith("/uploads/") ? new URL(url, API_BASE_URL).href : url;
 }
 
 function validateSourceFile(file: File) {

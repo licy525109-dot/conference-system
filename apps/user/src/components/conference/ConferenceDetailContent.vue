@@ -1,6 +1,6 @@
 <template>
   <view v-if="renderableBlocks.length" class="detail-content" aria-label="会议详情内容">
-    <template v-for="block in renderableBlocks" :key="block.id">
+    <template v-for="{ block, contacts } in renderableBlocks" :key="block.id">
       <view
         v-if="block.type === 'heading'"
         :class="blockClass(block)"
@@ -38,13 +38,12 @@
       </view>
 
       <view v-else-if="block.type === 'image'" :class="blockClass(block)" @click="triggerAction(block)">
-        <image
-          class="content-image"
-          :class="{ 'is-fixed-ratio': block.imageMode !== 'widthFix' && block.imageRatio !== 'auto' }"
+        <ConferenceDetailImage
           :src="block.imageUrl"
           :mode="block.imageMode"
-          :style="imageStyle(block)"
-          lazy-load
+          :image-style="imageStyle(block)"
+          :alt="block.caption || '详情图片'"
+          :preview="block.actionTargetType === 'none'"
         />
         <text v-if="block.caption" class="image-caption">{{ block.caption }}</text>
       </view>
@@ -63,26 +62,46 @@
           {{ block.buttonText }}
         </button>
       </view>
+      <ConferenceDetailContactActions v-if="contacts.length" :actions="contacts" :configured-contact="configuredContact" />
     </template>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ConferenceDetailContactActions from "./ConferenceDetailContactActions.vue";
+import ConferenceDetailImage from "./ConferenceDetailImage.vue";
+import { findDetailContactActions } from "@/utils/conferenceDetailActions";
 import {
   isConferenceDetailBlockRenderable,
+  type ConferenceDetailContact,
   type ConferenceDetailContentBlock
 } from "@conference/shared";
 
 const props = defineProps<{
   blocks: ConferenceDetailContentBlock[];
+  configuredContact?: ConferenceDetailContact;
 }>();
 
 const emit = defineEmits<{
   action: [block: ConferenceDetailContentBlock];
 }>();
 
-const renderableBlocks = computed(() => props.blocks.filter(isConferenceDetailBlockRenderable));
+const renderableBlocks = computed(() => props.blocks.filter(isConferenceDetailBlockRenderable).map(block => ({
+  block,
+  contacts: block.actionTargetType === "none" ? findDetailContactActions(visibleText(block)) : []
+})));
+
+function visibleText(block: ConferenceDetailContentBlock) {
+  switch (block.type) {
+    case "heading": return block.title;
+    case "paragraph":
+    case "quote": return block.text;
+    case "list": return block.items.join("\n");
+    case "image": return block.caption;
+    default: return "";
+  }
+}
 
 function triggerAction(block: ConferenceDetailContentBlock) {
   if (!block.actionTargetType || block.actionTargetType === "none") return;
@@ -103,9 +122,11 @@ function alignStyle(block: ConferenceDetailContentBlock) {
 }
 
 function imageStyle(block: ConferenceDetailContentBlock) {
-  if (block.imageMode === "widthFix" || block.imageRatio === "auto") return {};
+  if (block.imageMode === "widthFix") return "";
+  const fit = block.imageMode === "aspectFit" ? "contain" : "cover";
+  if (block.imageRatio === "auto") return `height:240px;object-fit:${fit}`;
   const ratio = { "16:9": 9 / 16, "4:3": 3 / 4, "1:1": 1 }[block.imageRatio];
-  return ratio ? { height: `${Math.round(686 * ratio)}rpx` } : {};
+  return `height:${uni.upx2px(Math.round(686 * ratio))}px;object-fit:${fit};border-radius:${uni.upx2px(12)}px`;
 }
 </script>
 
@@ -217,16 +238,6 @@ function imageStyle(block: ConferenceDetailContentBlock) {
 
 .is-image {
   overflow: hidden;
-}
-
-.content-image {
-  display: block;
-  width: 100%;
-  background: #edf0ee;
-}
-
-.content-image.is-fixed-ratio {
-  border-radius: 12rpx;
 }
 
 .image-caption {
