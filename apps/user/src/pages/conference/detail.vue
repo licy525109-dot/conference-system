@@ -83,6 +83,8 @@
       :visible="ticketSheetVisible"
       :skus="ticketSelectorSkus"
       :selected-sku-id="selectedSkuId"
+      :confirm-text="webRegistration ? (registrationLoginLoading ? '正在打开…' : '去小程序报名') : undefined"
+      :busy="registrationLoginLoading"
       @close="ticketSheetVisible = false"
       @select="selectSku"
       @confirm="confirmTicketSelection"
@@ -93,11 +95,22 @@
       :amount-value="priceRangeText"
       :primary-text="offline ? '连接网络后报名' : registrationPrimaryText"
       :loading="registrationLoginLoading"
-      loading-text="正在登录..."
+      :loading-text="webRegistration ? '正在打开…' : '正在登录...'"
       :primary-disabled="offline || loading || Boolean(error) || registrationLoginLoading || registrationSkus.length === 0 || registrationAvailability === 'ENDED'"
       tabbar-offset
       @primary="goRegisterFirst"
     />
+    <!-- #ifdef H5 -->
+    <view v-if="registrationCodeUrl" class="registration-code-mask" @click="registrationCodeUrl = ''">
+      <view class="registration-code-panel" role="dialog" aria-label="报名小程序码" @click.stop>
+        <text class="registration-code-title">用微信继续报名</text>
+        <text>{{ conference?.title }}</text>
+        <img v-if="!registrationCodeFailed" :src="registrationCodeUrl" alt="此活动的报名小程序码" @error="registrationCodeFailed = true" />
+        <text>{{ registrationCodeFailed ? "报名码暂时无法加载，请返回重试。" : "手机微信内长按识别，电脑上请用微信扫一扫。" }}</text>
+        <button @click="registrationCodeUrl = ''">返回</button>
+      </view>
+    </view>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -105,6 +118,11 @@
 import { computed, ref } from "vue";
 import { onLoad, onShareAppMessage, onShareTimeline } from "@dcloudio/uni-app";
 import { buildTimelineShare, isTimelinePreview } from "@/services/wechat-share";
+import { usesWebRegistrationHandoff } from "@/services/h5-registration";
+// #ifdef H5
+import { openWebRegistration } from "@/services/h5-registration";
+import { ApiRequestError } from "@/services/request";
+// #endif
 import ConferenceDetailContact from "@/components/conference/ConferenceDetailContact.vue";
 import ConferenceDetailContent from "@/components/conference/ConferenceDetailContent.vue";
 import ConferenceDetailLongImage from "@/components/conference/ConferenceDetailLongImage.vue";
@@ -152,6 +170,36 @@ const ticketSheetVisible = ref(false);
 const selectedSkuId = ref("");
 const activeDetailSectionId = ref("");
 const registrationLoginLoading = ref(false);
+const webRegistration = usesWebRegistrationHandoff();
+// #ifdef H5
+const registrationCodeUrl = ref("");
+const registrationCodeFailed = ref(false);
+async function continueInMiniProgram(skuId = "") {
+  if (registrationLoginLoading.value) return;
+  registrationLoginLoading.value = true;
+  try {
+    registrationCodeFailed.value = false;
+    registrationCodeUrl.value = await openWebRegistration(conferenceId.value, skuId, couponCode.value) || "";
+  } catch (error) {
+    const message = error instanceof ApiRequestError ? error.responseMessage : "";
+    const invalidCoupon = Boolean(couponCode.value && message?.includes("优惠码不存在"));
+    uni.showModal({
+      title: invalidCoupon ? "优惠码不可用" : "无法打开报名入口",
+      content: message || "请返回活动详情刷新后重试。",
+      showCancel: invalidCoupon,
+      confirmText: invalidCoupon ? "不使用优惠" : "知道了",
+      success: result => {
+        if (invalidCoupon && result.confirm) {
+          couponCode.value = "";
+          void continueInMiniProgram(skuId);
+        }
+      }
+    });
+  } finally {
+    registrationLoginLoading.value = false;
+  }
+}
+// #endif
 
 const pageStyle = computed(() => createCmsThemeVars(theme.value));
 const detailContact = computed(() => normalizeConferenceDetailContact(conference.value?.contentJson));
@@ -278,7 +326,7 @@ async function goRegisterFirst() {
     await reserveAppointment();
     return;
   }
-  if (!await requireRegistrationLogin(() => void goRegisterFirst())) return;
+  if (!webRegistration && !await requireRegistrationLogin(() => void goRegisterFirst())) return;
   openTicketSelector();
 }
 
@@ -319,6 +367,9 @@ async function confirmTicketSelection() {
     uni.showToast({ title: "暂无可报名规格", icon: "none" });
     return;
   }
+  // #ifdef H5
+  if (webRegistration) return continueInMiniProgram(sku.id);
+  // #endif
   if (!await requireRegistrationLogin(() => void confirmTicketSelection())) return;
   ticketSheetVisible.value = false;
   const couponQuery = couponCode.value ? `&couponCode=${encodeURIComponent(couponCode.value)}` : "";
@@ -329,6 +380,9 @@ async function confirmTicketSelection() {
 
 async function reserveAppointment() {
   if (!conferenceId.value) return;
+  // #ifdef H5
+  if (webRegistration) return continueInMiniProgram();
+  // #endif
   try {
     if (!await requireRegistrationLogin(() => void reserveAppointment())) return;
     const result = await reserveConferenceAppointment(conferenceId.value);
@@ -436,6 +490,21 @@ function parseDateTime(value: string | null | undefined): number {
 .page.timeline-preview {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* #ifdef H5 */
+.registration-code-mask {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center; padding: 20px; background: rgba(13,22,35,.5);
+}
+.registration-code-panel {
+  display: grid; justify-items: center; gap: 12px; width: min(100%, 340px);
+  padding: 24px; box-sizing: border-box; text-align: center; background: white; border-radius: 16px;
+  color: var(--cms-text, #17202f); font-size: 14px;
+}
+.registration-code-title { font-size: 19px; font-weight: 700; }
+.registration-code-panel img { display: block; width: min(200px, 100%); height: auto; }
+.registration-code-panel button { width: 100%; }
+/* #endif */
 
 .page-content {
   position: relative;

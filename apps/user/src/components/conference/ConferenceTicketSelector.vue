@@ -45,8 +45,8 @@
           <text class="ticket-selector__selected-label">已选</text>
           <text class="ticket-selector__selected-value">{{ selectedSku?.name || "请选择票种" }}</text>
         </view>
-        <button class="ticket-selector__confirm" :disabled="!selectedSku || selectedDisabled" @click="$emit('confirm')">
-          下一步
+        <button class="ticket-selector__confirm" :disabled="!selectedSku || selectedDisabled || busy" @click="$emit('confirm')">
+          {{ confirmText || "下一步" }}
         </button>
       </view>
     </view>
@@ -63,6 +63,8 @@ const props = defineProps<{
   visible: boolean;
   skus: RegistrationSku[];
   selectedSkuId: string;
+  confirmText?: string;
+  busy?: boolean;
 }>();
 
 const emit = defineEmits<{

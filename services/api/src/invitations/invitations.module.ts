@@ -29,5 +29,6 @@ import {
     InvitationAssetsService,
     InvitationSettingsService,
   ],
+  exports: [InvitationWechatService],
 })
 export class InvitationsModule {}

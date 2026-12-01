@@ -55,8 +55,12 @@ export class WechatAuthService {
     return this.generatePageLink("pages/judging/score", query, new Date(Date.now() + 28 * 86400000), rehearsal ? "trial" : "release");
   }
 
+  generateConferenceRegistrationLink(path: "pages/registration/form" | "pages/conference/detail", query: string): Promise<string> {
+    return this.generatePageLink(path, query, new Date(Date.now() + 28 * 86400000));
+  }
+
   private async generatePageLink(path: string, query: string, expiresAt: Date, environment: "release" | "trial" = "release"): Promise<string> {
-    const pageName = path === "pages/judging/score" ? "评分" : "邀请";
+    const pageName = path === "pages/judging/score" ? "评分" : path.endsWith("/claim") ? "邀请" : "报名";
     const body = { path, query, env_version: environment, expire_type: 0, expire_time: Math.floor(expiresAt.getTime() / 1000) };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const accessToken = await this.getAccessToken();
@@ -73,7 +77,7 @@ export class WechatAuthService {
         }
         if (error) {
           const hint = error.errcode === 40165 || error.errcode === 85079
-            ? (pageName === "邀请" ? "请先发布包含邀请页面的小程序版本" : `请先上传包含评分页面的小程序${environment === "trial" ? "体验版" : "正式版"}`)
+            ? (pageName === "评分" ? `请先上传包含评分页面的小程序${environment === "trial" ? "体验版" : "正式版"}` : `请先发布包含${pageName}页面的小程序版本`)
             : "请管理员核对小程序 URL Link 权限或稍后重试";
           throw new BadGatewayException(`${pageName}链接生成失败（错误码 ${error.errcode}），${hint}`);
         }
