@@ -26,6 +26,7 @@ interface Counter {
 }
 
 const RULES: RateLimitRule[] = [
+  { pattern: /^\/api\/conferences\/[^/]+\/registration-(?:link|code)\/?$/, bucket: "conference-registration-entry", methods: ["POST", "GET"], limit: 120, windowMs: 60_000 },
   { pattern: /^\/api\/judging\/[^/]+\/entry\/[^/]+\/identify\/?$/i, bucket: "judging-name-match", methods: ["POST"], limit: 600, windowMs: 60_000 },
   { pattern: /^\/api\/external-checkins\/[^/]+\/images\/[^/]+\/?$/i, bucket: "external-checkin-image", methods: ["GET"], limit: 600, windowMs: 60_000 },
   { pattern: /^\/api\/external-checkins\/[^/]+\/submit\/?$/i, bucket: "external-checkin-submit", methods: ["POST"], limit: 120, windowMs: 60_000 },
