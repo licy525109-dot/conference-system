@@ -46,13 +46,13 @@
           <text class="detail-overview__fact-value">{{ registrationDeadline }}</text>
         </view>
       </view>
-      <view class="detail-overview__fact detail-overview__fact--button" @click="$emit('openTickets')">
+      <view class="detail-overview__fact" :class="{ 'detail-overview__fact--button': !isTimelinePreview }" @click="!isTimelinePreview && $emit('openTickets')">
         <wd-icon class="detail-overview__fact-icon" name="wallet" size="22px" />
         <view class="detail-overview__fact-copy">
           <text class="detail-overview__fact-label">报名票种</text>
-          <text class="detail-overview__fact-value detail-overview__fact-value--link">{{ ticketSummary }}</text>
+          <text class="detail-overview__fact-value" :class="{ 'detail-overview__fact-value--link': !isTimelinePreview }">{{ ticketSummary }}</text>
         </view>
-        <wd-icon name="chevron-right" size="19px" />
+        <wd-icon v-if="!isTimelinePreview" name="chevron-right" size="19px" />
       </view>
     </view>
     <image
@@ -68,6 +68,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { isTimelinePreview } from "@/services/wechat-share";
 import type { ConferenceDetail, RegistrationSku } from "@/services/conference";
 import { formatDateTime } from "@/utils/date";
 import { remainingRegistrationStock } from "@/utils/registration-stock";
@@ -95,7 +96,8 @@ const remainingSeatText = computed(() => {
 const ticketSummary = computed(() => {
   if (props.skus.length === 0) return "暂无可选票种";
   if (availableSkus.value.length === 0) return "票种已售罄";
-  return `${availableSkus.value.length} 个可选票种，点击查看`;
+  const summary = `${availableSkus.value.length} 个可选票种`;
+  return isTimelinePreview.value ? summary : `${summary}，点击查看`;
 });
 
 function remainingStock(sku: RegistrationSku): number {

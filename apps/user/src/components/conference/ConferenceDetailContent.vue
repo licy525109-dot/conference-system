@@ -43,7 +43,7 @@
           :mode="block.imageMode"
           :image-style="imageStyle(block)"
           :alt="block.caption || '详情图片'"
-          :preview="block.actionTargetType === 'none'"
+          :preview="isTimelinePreview || block.actionTargetType === 'none'"
         />
         <text v-if="block.caption" class="image-caption">{{ block.caption }}</text>
       </view>
@@ -54,7 +54,7 @@
         <text class="divider-line" />
       </view>
 
-      <view v-else class="detail-block is-button">
+      <view v-else-if="!isTimelinePreview" class="detail-block is-button">
         <button
           :class="['content-button', `is-${block.buttonStyle}`]"
           @click.stop="triggerAction(block)"
@@ -69,6 +69,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { isTimelinePreview } from "@/services/wechat-share";
 import ConferenceDetailContactActions from "./ConferenceDetailContactActions.vue";
 import ConferenceDetailImage from "./ConferenceDetailImage.vue";
 import { findDetailContactActions } from "@/utils/conferenceDetailActions";
@@ -104,7 +105,7 @@ function visibleText(block: ConferenceDetailContentBlock) {
 }
 
 function triggerAction(block: ConferenceDetailContentBlock) {
-  if (!block.actionTargetType || block.actionTargetType === "none") return;
+  if (isTimelinePreview.value || !block.actionTargetType || block.actionTargetType === "none") return;
   emit("action", block);
 }
 
@@ -113,7 +114,7 @@ function blockClass(block: ConferenceDetailContentBlock) {
     "detail-block",
     `is-${block.type}`,
     `is-tone-${block.tone}`,
-    { "is-clickable": block.actionTargetType !== "none" }
+    { "is-clickable": !isTimelinePreview.value && block.actionTargetType !== "none" }
   ];
 }
 

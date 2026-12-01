@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onHide, onLaunch, onShow } from "@dcloudio/uni-app";
 import { ensureAuthenticatedUser, getToken } from "@/services/auth";
+import { isTimelinePreview } from "@/services/wechat-share";
 import { goHome } from "@/utils/navigation";
 import { shouldRelaunchHome } from "@/utils/startupRoute";
 
@@ -10,17 +11,19 @@ let startupFallbackTimer: ReturnType<typeof setTimeout> | undefined;
 let startupFallbackAttempts = 0;
 let startupFallbackResolved = false;
 
-onLaunch(() => {
-  void warmUpLogin();
-  scheduleStartupRouteFallback();
-});
+onLaunch(resumeApp);
+onShow(resumeApp);
 
-onShow(() => {
+function resumeApp(options?: App.LaunchShowOption) {
+  // #ifdef MP-WEIXIN
+  if (options?.scene !== undefined) isTimelinePreview.value = options.scene === 1154;
+  if (isTimelinePreview.value) return;
+  // #endif
   startupFallbackResolved = false;
   startupFallbackAttempts = 0;
   void warmUpLogin();
   scheduleStartupRouteFallback();
-});
+}
 
 onHide(() => {
   if (startupFallbackTimer) {

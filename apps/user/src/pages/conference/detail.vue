@@ -1,12 +1,12 @@
 <template>
-  <view class="page ui-page" :style="pageStyle">
+  <view class="page ui-page" :class="{ 'timeline-preview': isTimelinePreview }" :style="pageStyle">
     <view class="page-content">
-      <ErrorState v-if="offline && !conference" v-bind="networkFeedback" secondary-text="返回首页" @retry="retryDetail" @secondary="goHome" />
+      <ErrorState v-if="offline && !conference" v-bind="networkFeedback" :secondary-text="isTimelinePreview ? '' : '返回首页'" @retry="retryDetail" @secondary="goHome" />
       <LoadingState v-else-if="loading && !conference" title="加载会议详情中" description="正在读取会议和报名信息。" />
       <ErrorState
         v-else-if="error && !conference"
         v-bind="networkFeedback"
-        secondary-text="返回首页"
+        :secondary-text="isTimelinePreview ? '' : '返回首页'"
         @retry="retryDetail"
         @secondary="goHome"
       />
@@ -74,11 +74,12 @@
           </view>
         </view>
       </view>
-      <WechatProfilePrompt />
+      <WechatProfilePrompt v-if="!isTimelinePreview" />
     </view>
 
-    <CustomTabbar active-page-key="conference-detail" />
+    <CustomTabbar v-if="!isTimelinePreview" active-page-key="conference-detail" />
     <ConferenceTicketSelector
+      v-if="!isTimelinePreview"
       :visible="ticketSheetVisible"
       :skus="ticketSelectorSkus"
       :selected-sku-id="selectedSkuId"
@@ -87,7 +88,7 @@
       @confirm="confirmTicketSelection"
     />
     <FixedBottomActionBar
-      v-if="conference"
+      v-if="conference && !isTimelinePreview"
       amount-label="报名费用"
       :amount-value="priceRangeText"
       :primary-text="offline ? '连接网络后报名' : registrationPrimaryText"
@@ -102,7 +103,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onLoad, onShareAppMessage } from "@dcloudio/uni-app";
+import { onLoad, onShareAppMessage, onShareTimeline } from "@dcloudio/uni-app";
+import { buildTimelineShare, isTimelinePreview } from "@/services/wechat-share";
 import ConferenceDetailContact from "@/components/conference/ConferenceDetailContact.vue";
 import ConferenceDetailContent from "@/components/conference/ConferenceDetailContent.vue";
 import ConferenceDetailLongImage from "@/components/conference/ConferenceDetailLongImage.vue";
@@ -219,11 +221,18 @@ onLoad((query) => {
   void loadDetail();
 });
 
-onShareAppMessage(() => ({
-  title: conference.value?.title || "会议详情",
-  path: `/pages/conference/detail?id=${encodeURIComponent(conferenceId.value)}`,
-  imageUrl: conference.value?.coverImageUrl || undefined
-}));
+function conferenceShare() {
+  return {
+    title: conference.value?.title || "会议详情",
+    path: `/pages/conference/detail?id=${encodeURIComponent(conferenceId.value)}`,
+    imageUrl: conference.value?.coverImageUrl || undefined
+  };
+}
+
+onShareAppMessage(conferenceShare);
+// #ifdef MP-WEIXIN
+onShareTimeline(() => buildTimelineShare(conferenceShare(), { id: conferenceId.value }));
+// #endif
 
 async function loadDetail() {
   if (loading.value) return;
@@ -245,7 +254,7 @@ async function loadDetail() {
     theme.value = themeConfig;
     activeDetailSectionId.value = normalizeConferenceDetailSections(detail.contentJson).items.find((section) => section.enabled)?.id ?? "";
     selectedSkuId.value = firstAvailableSku(detail.skus)?.id ?? detail.skus[0]?.id ?? "";
-    uni.setNavigationBarTitle({ title: detail.title || "会议详情" });
+    if (!isTimelinePreview.value) uni.setNavigationBarTitle({ title: detail.title || "会议详情" });
   } catch (err) {
     console.error("[CONFERENCE_DETAIL_LOAD_ERROR]", err);
     error.value = "会议详情加载失败，请稍后重试";
@@ -422,6 +431,10 @@ function parseDateTime(value: string | null | undefined): number {
   overflow: visible;
   background: #f3f5f3;
   box-sizing: border-box;
+}
+
+.page.timeline-preview {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .page-content {

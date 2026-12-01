@@ -9,25 +9,27 @@
       <HomeSkeleton v-else-if="loading && !contentReady" />
       <ErrorState v-else-if="error && !contentReady" v-bind="networkFeedback" @retry="retryLoadConferences" />
       <NetworkNotice v-if="offline && contentReady" />
-      <HomeMessageNotice ref="homeMessages" />
+      <HomeMessageNotice v-if="!isTimelinePreview" ref="homeMessages" />
       <PageRenderer
         v-if="contentReady"
         :dsl="effectiveHomeDsl"
         :theme="theme"
         :conferences="conferences"
         :conference-loading="conferenceLoading"
+        :suppress-registration-cta="isTimelinePreview"
         @open-conference="goDetail"
       />
       <view v-if="!offline && (error || configurationError) && contentReady" class="refresh-notice"><text>{{ error ? networkFeedback.message : configurationError }}</text><button :disabled="loading" @click="retryLoadConferences">重试</button></view>
-      <WechatProfilePrompt />
+      <WechatProfilePrompt v-if="!isTimelinePreview" />
     </view>
-    <CustomTabbar active-page-key="home" />
+    <CustomTabbar v-if="!isTimelinePreview" active-page-key="home" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShareAppMessage, onShareTimeline, onShow } from "@dcloudio/uni-app";
+import { buildTimelineShare, isTimelinePreview } from "@/services/wechat-share";
 import CustomTabbar from "@/components/CustomTabbar.vue";
 import ErrorState from "@/components/ui/ErrorState.vue";
 import HomeSkeleton from "@/components/ui/HomeSkeleton.vue";
@@ -65,7 +67,7 @@ const pageStyle = computed(() => ({
   ...createCmsThemeVars(theme.value),
   ...createCmsBackgroundStyle(theme.value, "body")
 }));
-const pageClass = computed(() => ["page", "ui-page"]);
+const pageClass = computed(() => ["page", "ui-page", { "timeline-preview": isTimelinePreview.value }]);
 const showBodyVideo = computed(() => theme.value.backgroundMode === "video" && Boolean(theme.value.backgroundVideoUrl) && theme.value.backgroundApplyTo !== "header");
 const showBodyDynamicBackground = computed(() => theme.value.backgroundMode === "dynamic-gradient" && theme.value.backgroundApplyTo !== "header");
 const effectiveHomeDsl = computed(() => cmsPage.value?.version.dsl ?? createDefaultPageDsl("home"));
@@ -93,7 +95,14 @@ onShow(() => {
   }
 });
 
-onShareAppMessage(() => buildPageShare(cmsPage.value, "/pages/index/index", "观潮会集"));
+function homeShare() {
+  return buildPageShare(cmsPage.value, "/pages/index/index", "观潮会集");
+}
+
+onShareAppMessage(homeShare);
+// #ifdef MP-WEIXIN
+onShareTimeline(() => buildTimelineShare(homeShare(), conferenceFilter.value));
+// #endif
 
 async function loadConferences() {
   if (inFlight) return;
@@ -115,8 +124,8 @@ async function loadConferences() {
         reportFailure(err, error.value);
       }).finally(() => { conferenceLoading.value = false; }),
       getPublishedPage("home", {}, { networkOnly: true }).then(page => {
-        cmsPage.value = page; if (page) contentReady.value = true;
-        applyPageTitle(page, "观潮会集"); savePublicCache("page", page);
+        applyHomePage(page);
+        savePublicCache("page", page);
       }).catch(err => {
         configurationError.value = "首页内容暂未更新，正在显示已有内容";
         if (!error.value) reportFailure(err, "首页内容暂时无法读取，请重试");
@@ -137,6 +146,12 @@ async function loadConferences() {
   }
 }
 
+function applyHomePage(page: PublishedPage | null) {
+  cmsPage.value = page;
+  if (page) contentReady.value = true;
+  if (!isTimelinePreview.value) applyPageTitle(page, "观潮会集");
+}
+
 function cacheKey(part: string) { return `public-home-v1:${API_BASE_URL}:${part}:${part === "conferences" ? JSON.stringify(conferenceFilter.value) : "home"}`; }
 function savePublicCache(part: string, value: unknown) {
   try { uni.setStorageSync(cacheKey(part), { version: 1, savedAt: Date.now(), value }); } catch { /* Storage pressure must not prevent rendering. */ }
@@ -147,7 +162,7 @@ function restorePublicCache() {
     const page = readFreshPublicCache<PublishedPage>(uni.getStorageSync(cacheKey("page")));
     const config = readFreshPublicCache<ThemeConfig>(uni.getStorageSync(cacheKey("theme")));
     if (Array.isArray(items)) { conferences.value = items; contentReady.value = true; }
-    if (page?.version?.dsl) { cmsPage.value = page; contentReady.value = true; applyPageTitle(page, "观潮会集"); }
+    if (page?.version?.dsl) applyHomePage(page);
     if (config && typeof config === "object" && !Array.isArray(config)) theme.value = { ...DEFAULT_THEME, ...config };
   } catch { /* Ignore invalid caches and continue with the network. */ }
 }
@@ -195,6 +210,10 @@ function goDetail(id: string) {
   padding-top: 0;
   padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
   overflow: visible;
+}
+
+.page.timeline-preview {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .page-bg-video {
