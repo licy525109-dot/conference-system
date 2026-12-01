@@ -9,7 +9,7 @@
         <text class="contact-label">{{ row.kind === 'phone' ? '电话' : '微信号' }}</text>
         <text class="contact-value" selectable user-select @click="performContactAction(row)">{{ row.value }}</text>
       </view>
-      <button class="contact-button" @click="performContactAction(row)">
+      <button v-if="!isTimelinePreview" class="contact-button" @click="performContactAction(row)">
         {{ row.kind === 'phone' ? '拨打电话' : '复制微信号' }}
       </button>
     </view>
@@ -36,6 +36,7 @@ import { computed, ref, watch } from "vue";
 import type { ConferenceDetailContact } from "@conference/shared";
 import ConferenceDetailImage from "./ConferenceDetailImage.vue";
 import { performContactAction, wechatQrHint } from "@/services/conference-contact";
+import { isTimelinePreview } from "@/services/wechat-share";
 import type { DetailContactAction } from "@/utils/conferenceDetailActions";
 
 const props = defineProps<{ contact: ConferenceDetailContact }>();

@@ -1,5 +1,5 @@
 <template>
-  <view v-if="buttons.length" class="contact-actions">
+  <view v-if="!isTimelinePreview && buttons.length" class="contact-actions">
     <button
       v-for="button in buttons"
       :key="button.kind + button.value"
@@ -16,6 +16,7 @@
 import { computed } from "vue";
 import type { ConferenceDetailContact } from "@conference/shared";
 import { performContactAction } from "@/services/conference-contact";
+import { isTimelinePreview } from "@/services/wechat-share";
 import { additionalDetailContactActions, type DetailContactAction } from "@/utils/conferenceDetailActions";
 const props = defineProps<{ actions: DetailContactAction[]; configuredContact?: ConferenceDetailContact }>();
 const buttons = computed(() => additionalDetailContactActions(props.actions, props.configuredContact).map(action => {
