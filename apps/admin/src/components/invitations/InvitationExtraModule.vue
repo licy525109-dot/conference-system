@@ -97,16 +97,23 @@
       v-else-if="module.type === 'tabs' && settings.layout === 'list'"
       class="invitation-topic-list"
     >
-      <article
+      <component
+        :is="program ? 'details' : 'article'"
         v-for="(item, index) in items"
         :key="item.id"
+        :open="program && index === 0 ? true : undefined"
         class="invitation-topic"
       >
-        <span class="invitation-topic-number">{{
+        <summary v-if="program">
+          <span class="invitation-topic-number">{{ String(index + 1).padStart(2, "0") }}</span>
+          <span>{{ item.title || `话题 ${index + 1}` }}</span>
+          <ArrowDown aria-hidden="true" />
+        </summary>
+        <span v-else class="invitation-topic-number">{{
           String(index + 1).padStart(2, "0")
         }}</span>
         <div>
-          <h3>{{ item.title }}</h3>
+          <h3 v-if="!program">{{ item.title }}</h3>
           <img
             v-if="item.imageUrl"
             :src="assetUrl(item.imageUrl)"
@@ -125,7 +132,7 @@
             >了解更多<ArrowRight
           /></a>
         </div>
-      </article>
+      </component>
     </div>
     <div v-else-if="module.type === 'tabs'" class="invitation-content-tabs">
       <div
@@ -149,6 +156,7 @@
       </div>
       <section
         v-if="items[tab]"
+        :key="program ? tab : 'panel'"
         :id="`${scope}-panel-${tab}`"
         role="tabpanel"
         :aria-labelledby="`${scope}-tab-${tab}`"
@@ -237,6 +245,7 @@ import {
   VideoPlay,
   Document,
   Star,
+  ArrowDown,
   ArrowRight,
   Search,
 } from "@element-plus/icons-vue";
@@ -261,6 +270,7 @@ const props = defineProps<{
 defineEmits<{
   navigate: [item: { type: string; id: string; date?: string }];
 }>();
+const program = computed(() => props.content.design?.layout === "program");
 const settings = computed(() =>
     normalizeInvitationModuleSettings(props.module.settings),
   ),

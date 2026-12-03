@@ -10,7 +10,7 @@
       `invitation-entrance--${effects.entrance}`,
       `invitation-cover-effect--${effects.cover}`,
       { 'invitation-chapters': effects.scroll === 'chapters' },
-      { 'invitation-preview': preview },
+      { 'invitation-preview': preview, 'invitation-program': isProgram },
       {
         'invitation-unified-font':
           design.replaceAllFonts && !!pageFont.family.value,
@@ -41,7 +41,11 @@
       role="status"
       >自定义字体加载失败，已使用系统字体</span
     >
-    <header v-if="cover.mode === 'artwork'" class="invitation-artwork-cover">
+    <header
+      v-if="cover.mode === 'artwork'"
+      class="invitation-artwork-cover"
+      :style="isProgram ? { '--program-cover-ratio': cover.width / cover.height } : undefined"
+    >
       <InvitationCoverCanvas
         :cover="cover"
         :src="assetUrl(content.coverImageUrl)"
@@ -101,6 +105,7 @@
       /></a>
     </header>
     <nav
+      ref="chapterNav"
       v-if="navigationLinks.length"
       class="invitation-nav"
       :class="{ 'invitation-nav--flow': !navigation.sticky }"
@@ -110,6 +115,8 @@
         v-for="item in navigationLinks"
         :key="item.module.id"
         :href="`#${moduleAnchor(item.module)}`"
+        :aria-current="currentChapter === moduleAnchor(item.module) ? 'location' : undefined"
+        @click="jumpToChapter($event, moduleAnchor(item.module))"
         >{{ item.label }}</a
       >
     </nav>
@@ -214,7 +221,11 @@
             {{ day || "会议当天" }}
           </button>
         </div>
-        <div class="invitation-agenda" :style="agendaStyle">
+        <div
+          :key="isProgram && !continuousAgenda ? selectedDay : 'agenda'"
+          class="invitation-agenda"
+          :style="agendaStyle"
+        >
           <template v-for="(item, index) in agenda" :key="item.id">
             <h3
               v-if="
@@ -534,7 +545,7 @@
       <strong>{{ content.host || "观潮会集" }}</strong
       ><span>每一次相聚，都让彼此更进一步。</span>
     </footer>
-    <div class="invitation-actions">
+    <div class="invitation-actions" :class="{ 'share-only': document.registrationMode === 'none' }">
       <button
         class="invitation-share"
         title="分享邀请函"
@@ -604,6 +615,7 @@ import {
 import InvitationCoverCanvas from "./InvitationCoverCanvas.vue";
 import InvitationExtraModule from "./InvitationExtraModule.vue";
 import InvitationKeywords from "./InvitationKeywords.vue";
+import { useInvitationChapterNavigation } from "./useInvitationChapterNavigation";
 import { useInvitationFont } from "../../utils/invitation-font";
 import { API_BASE_URL } from "../../config";
 const props = defineProps<{ document: PublicInvitation; preview?: boolean }>();
@@ -695,9 +707,17 @@ const sectionNumbers = computed(() =>
       ]),
   ),
 );
+const isProgram = computed(() => design.value.layout === "program");
 const keyword = ref("");
 const rosterPage = ref(1);
 const documentElement = ref<HTMLElement>();
+const chapterNav = ref<HTMLElement>();
+const { currentChapter, jumpToChapter } = useInvitationChapterNavigation(
+  isProgram,
+  documentElement,
+  chapterNav,
+  computed(() => navigationLinks.value.map((link) => moduleAnchor(link.module))),
+);
 const rosterMatch = computed(() =>
   matchInvitationInvitee(content.value.invitees, props.document.recipient),
 );
@@ -879,7 +899,7 @@ const safePhone = computed(() =>
 );
 const themeStyle = computed(() => ({
   "--invite-nav-offset":
-    navigationLinks.value.length && navigation.value.sticky ? "70px" : "0px",
+    navigationLinks.value.length && navigation.value.sticky ? (isProgram.value ? "54px" : "70px") : "0px",
   "--invite-duration": `${effects.value.duration}ms`,
   "--invite-primary": content.value.primaryColor,
   "--invite-accent": content.value.accentColor,
@@ -2432,3 +2452,4 @@ const themeStyle = computed(() => ({
   }
 }
 </style>
+<style src="./invitation-program.css"></style>

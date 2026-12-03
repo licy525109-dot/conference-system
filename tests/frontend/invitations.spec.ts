@@ -3686,3 +3686,45 @@ test("entrance motion changes over time and can be turned off", async ({
     .poll(() => art.evaluate((el) => getComputedStyle(el).animationName))
     .toBe("none");
 });
+
+test("published program layout keeps chapter navigation, agenda and expandable topics on the same invitation", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const doc = document();
+  const topics = createInvitationModule("tabs", "topics");
+  topics.title = "闭门共创";
+  topics.settings!.layout = "list";
+  topics.items = ["产业课程", "职业能力"].map((title, index) => ({
+    id: `topic-${index}`, title, description: "", imageUrl: "", href: "", icon: "link",
+    body: [{ tag: "p", attrs: {}, children: [{ text: title + "内容" }] }],
+  }));
+  doc.content = normalizeInvitationContent({
+    ...doc.content,
+    modules: [...doc.content.modules, topics],
+    navigation: { enabled: true, sticky: true, items: [
+      { moduleId: "topics", visible: true, label: "专题" },
+      { moduleId: "agenda", visible: true, label: "议程" },
+    ] },
+  });
+  await publicFixture(page, () => doc);
+  const link = `${origin}/i/${token}`;
+  await page.goto(link);
+  await expect(page.locator("#invitation-topics article")).toHaveCount(2);
+  doc.revision++;
+  doc.content = normalizeInvitationContent({ ...doc.content, design: { ...doc.content.design, layout: "program" } });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const agendaLink = page.getByRole("navigation", { name: "邀请函章节" }).getByRole("link", { name: "议程", exact: true });
+  await agendaLink.click();
+  await expect(agendaLink).toHaveAttribute("aria-current", "location");
+  await page.getByRole("tab", { name: "12月19日", exact: true }).click();
+  await expect(page.locator("[data-agenda-id]")).toHaveText(/专题圆桌/);
+  await expect(page.locator(".invitation-agenda")).toHaveCSS("animation-name", "none");
+  const items = page.locator("#invitation-topics details");
+  await expect(items.first()).toHaveJSProperty("open", true);
+  await expect(items.last()).toHaveJSProperty("open", false);
+  await items.last().locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(items.last().locator(".extra-rich-body")).toContainText("职业能力内容");
+  await expect(items.last()).toHaveJSProperty("open", true);
+  await expect(page).toHaveURL(link);
+});
