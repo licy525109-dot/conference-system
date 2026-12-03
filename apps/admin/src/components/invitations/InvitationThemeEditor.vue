@@ -1,6 +1,16 @@
 <template>
   <section class="theme-editor">
     <h2>全局主题</h2>
+    <el-form-item label="正文排版">
+      <el-radio-group
+        :model-value="design.layout || 'classic'"
+        :disabled="disabled"
+        @update:model-value="patch({ layout: $event === 'program' ? 'program' : undefined })"
+      >
+        <el-radio-button value="classic">经典</el-radio-button>
+        <el-radio-button value="program">会议手册</el-radio-button>
+      </el-radio-group>
+    </el-form-item>
     <div class="theme-palette-list" aria-label="主题配色">
       <button
         v-for="palette in palettes"

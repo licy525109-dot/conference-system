@@ -150,6 +150,7 @@ export interface InvitationModuleSettings {
   address: string;
 }
 export interface InvitationPageDesign {
+  layout?: "program";
   textColor: string;
   backgroundImage: string;
   backgroundMotion: "none" | "pan" | "breathe";
@@ -314,6 +315,7 @@ export function normalizeInvitationPageDesign(
   const s = record(value);
   const fontUrl = invitationAssetUrl(s.fontUrl);
   return {
+    ...(s.layout === "program" ? { layout: "program" as const } : {}),
     textColor: color(s.textColor) || "#26362f",
     backgroundImage: invitationAssetUrl(s.backgroundImage),
     backgroundMotion:
