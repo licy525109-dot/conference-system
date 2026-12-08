@@ -29,20 +29,32 @@
       ></AdminPageHeader
     >
     <div class="invite-campaign-bar">
-      <el-select
-        :model-value="selectedId"
-        placeholder="选择会议"
-        filterable
-        :loading="loading"
-        :disabled="saving || publishing"
-        aria-label="选择会议邀请函"
-        @update:model-value="selectCampaign"
-        ><el-option
-          v-for="campaign in campaigns"
-          :key="campaign.id"
-          :label="campaign.title"
-          :value="campaign.id" /></el-select
-      ><el-tag
+      <div class="invite-campaign-choice">
+        <el-select
+          :model-value="selectedId"
+          placeholder="选择会议"
+          filterable
+          :loading="loading"
+          :disabled="saving || publishing"
+          aria-label="选择会议邀请函"
+          @update:model-value="selectCampaign"
+        >
+          <el-option
+            v-for="campaign in campaigns"
+            :key="campaign.id"
+            :label="campaign.title"
+            :value="campaign.id"
+          />
+        </el-select>
+        <el-button
+          v-if="detail && can('content')"
+          :icon="EditPen"
+          :disabled="loading || saving || publishing"
+          @click="openRename"
+          >修改名称</el-button
+        >
+      </div>
+      <el-tag
         v-if="detail"
         :type="
           detail.publishedRevision
@@ -256,7 +268,7 @@
                 :icon="DocumentChecked"
                 :loading="saving"
                 :disabled="!dirty || publishing"
-                @click="save"
+                @click="save()"
                 >保存草稿</el-button
               ><el-button
                 v-if="can('publish')"
@@ -348,6 +360,46 @@
         >
       </section>
     </template>
+    <el-dialog
+      v-if="detail && can('content')"
+      v-model="renameVisible"
+      title="修改会议名称"
+      width="min(92vw, 480px)"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!saving"
+      :show-close="!saving"
+      @opened="nameInput?.focus()"
+    >
+      <el-input
+        ref="nameInput"
+        v-model="meetingName"
+        type="textarea"
+        :autosize="{ minRows: 2, maxRows: 5 }"
+        resize="none"
+        aria-label="会议名称"
+        placeholder="请输入会议名称"
+        maxlength="200"
+        show-word-limit
+        word-limit-position="outside"
+        :disabled="saving"
+      />
+      <p class="invite-rename-hint">
+        仅保存本场邀请函的会议名称，发布后同步到已发链接。
+        <span v-if="dirty">其他未保存的修改将保留在编辑器中。</span>
+      </p>
+      <template #footer>
+        <el-button :disabled="saving" @click="renameVisible = false"
+          >取消</el-button
+        >
+        <el-button
+          type="primary"
+          :disabled="!canSaveName"
+          :loading="saving"
+          @click="save('name')"
+          >保存名称</el-button
+        >
+      </template>
+    </el-dialog>
     <el-dialog
       v-model="newCampaignVisible"
       title="新建会议邀请函"
@@ -531,12 +583,13 @@ import {
   ref,
   watch,
 } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage, ElMessageBox, type InputInstance } from "element-plus";
 import {
   CopyDocument,
   Files,
   Check,
   DocumentChecked,
+  EditPen,
   MoreFilled,
   Plus,
   Promotion,
@@ -638,6 +691,19 @@ const listLoading = ref(false);
 const saving = ref(false);
 const publishing = ref(false);
 const error = ref("");
+const renameVisible = ref(false);
+const nameInput = ref<InputInstance>();
+const meetingName = ref("");
+const trimmedName = computed(() =>
+  meetingName.value.trim().replace(/[\r\n]+/g, " "),
+);
+const canSaveName = computed(() =>
+  Boolean(trimmedName.value && trimmedName.value !== detail.value?.draft.title),
+);
+function openRename() {
+  meetingName.value = draft.value.title;
+  renameVisible.value = true;
+}
 const newCampaignVisible = ref(false);
 const newConferenceId = ref("");
 const newSource = ref<"internal" | "external">("internal");
@@ -743,10 +809,13 @@ function fail(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : "操作失败，请重试";
   ElMessage.error(error.value);
 }
-function adopt(value: InvitationCampaignDetail) {
+type DraftScope = "draft" | "name";
+function adopt(value: InvitationCampaignDetail, scope: DraftScope = "draft") {
   detail.value = value;
-  draft.value = normalizeInvitationContent(value.draft);
-  savedDraft.value = JSON.stringify(draft.value);
+  const saved = normalizeInvitationContent(value.draft);
+  savedDraft.value = JSON.stringify(saved);
+  if (scope === "name") draft.value.title = saved.title;
+  else draft.value = saved;
 }
 async function loadCampaigns() {
   campaigns.value = (await listInvitationCampaigns()).items;
@@ -844,18 +913,32 @@ async function createCampaign() {
     saving.value = false;
   }
 }
-async function save() {
-  if (!detail.value || saving.value) return;
+async function save(scope: DraftScope = "draft") {
+  if (!detail.value || !can("content") || saving.value || publishing.value)
+    return;
+  const nameOnly = scope === "name";
+  if (nameOnly && !canSaveName.value) return;
   saving.value = true;
   error.value = "";
   const id = selectedId.value;
+  const { draft: saved, draftRevision } = detail.value;
   try {
     const result = await saveInvitationCampaign(
       id,
-      draft.value,
-      detail.value.draftRevision,
+      nameOnly ? { ...saved, title: trimmedName.value } : draft.value,
+      draftRevision,
     );
-    if (id === selectedId.value) adopt(result);
+    if (id !== selectedId.value) return;
+    if (nameOnly && result.draftRevision !== draftRevision + 1)
+      throw new Error("会议内容已被其他工作人员修改，请刷新后再编辑");
+    adopt(result, scope);
+    if (nameOnly) {
+      renameVisible.value = false;
+      const campaign = campaigns.value.find((item) => item.id === id);
+      if (campaign) campaign.title = result.draft.title;
+      ElMessage.success("会议名称已保存到草稿");
+      return;
+    }
     await loadCampaigns();
     ElMessage.success("草稿已保存");
   } catch (cause) {

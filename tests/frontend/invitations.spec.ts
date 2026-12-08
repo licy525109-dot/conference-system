@@ -2577,7 +2577,10 @@ async function adminFixture(
     if (path.endsWith("/campaigns")) return ok(route, { items: [campaign] });
     if (path.endsWith("/campaigns/campaign")) {
       if (route.request().method() === "PATCH") {
-        campaign.draft = route.request().postDataJSON().content;
+        const body = route.request().postDataJSON();
+        expect(body.draftRevision).toBe(campaign.draftRevision);
+        campaign.draft = body.content;
+        campaign.title = campaign.draft.title;
         campaign.draftRevision++;
         campaign.hasChanges = true;
       }
@@ -2631,6 +2634,96 @@ async function adminFixture(
   });
   return campaign;
 }
+
+test("invitation name saves separately from pending editor changes and publication", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const campaign = await adminFixture(page, ["*"]);
+  const original = campaign.draft;
+  await page.goto(`${origin}/#/invitations`);
+  await page.getByRole("tab", { name: "视觉与分享" }).click();
+  await page.getByRole("tab", { name: "微信分享", exact: true }).click();
+  const pending = "诚邀您参加{会议名称}";
+  const share = page.getByRole("textbox", { name: "分享标题", exact: true });
+  await share.fill(pending);
+  await page.getByRole("button", { name: "修改名称" }).click();
+  const dialog = page.getByRole("dialog", { name: "修改会议名称" });
+  const input = dialog.getByRole("textbox", { name: "会议名称" });
+  await expect(input).toHaveValue(original.title);
+  const title = "观潮会集 · 教育行业交流会【东莞站】";
+  await input.fill(`  ${title}  `);
+  await dialog.getByRole("button", { name: "保存名称" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".invite-campaign-choice")).toContainText(title);
+  await expect(page.locator(".invite-editor-toolbar")).toContainText(
+    "有未保存修改",
+  );
+  await expect(share).toHaveValue(pending);
+  await expect(page.locator(".studio-share-card")).toContainText(
+    `诚邀您参加${title}`,
+  );
+  expect(campaign.draft).toEqual({ ...original, title });
+  expect(campaign.published).toEqual(original);
+  await page.getByRole("button", { name: "保存并发布" }).click();
+  await page
+    .getByRole("dialog", { name: "发布会议邀请函" })
+    .getByRole("button", { name: "发布更新" })
+    .click();
+  await expect(page.locator(".invite-campaign-bar")).toContainText("已发布");
+  expect(campaign.published.title).toBe(title);
+  expect(campaign.published.shareTitle).toBe(pending);
+});
+
+test("invitation name can be cancelled and retried on mobile for an external meeting", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const campaign = await adminFixture(page, [
+    "invitation:view",
+    "invitation:content",
+  ]);
+  Object.assign(campaign, { conferenceId: null });
+  const original = campaign.title;
+  await page.goto(`${origin}/#/invitations`);
+  const rename = page.getByRole("button", { name: "修改名称" });
+  await rename.click();
+  const dialog = page.getByRole("dialog", { name: "修改会议名称" });
+  const input = dialog.getByRole("textbox", { name: "会议名称" });
+  const save = dialog.getByRole("button", { name: "保存名称" });
+  await expect(save).toBeDisabled();
+  await input.fill("   ");
+  await expect(save).toBeDisabled();
+  await input.fill("临时修改");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
+  expect(campaign.draftRevision).toBe(1);
+  await rename.click();
+  await expect(input).toHaveValue(original);
+  const title = "观潮会集·全国学前教育行业决策人闭门会【东莞站·样例】";
+  await input.fill(title);
+  await page.route(
+    "**/campaigns/campaign",
+    (route) => route.fulfill({ status: 503, json: { message: "暂时无法保存" } }),
+    { times: 1 },
+  );
+  await save.click();
+  await expect(page.locator(".el-message--error")).toContainText("暂时无法保存");
+  await expect(input).toHaveValue(title);
+  expect(campaign.title).toBe(original);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(page.locator(".invite-campaign-choice")).toContainText(title);
+  await expect(rename).toBeInViewport();
+  await expect(page.locator(".invite-campaign-bar")).toContainText("有待发布更新");
+  expect(campaign.published.title).toBe(original);
+  expect(campaign.draftRevision).toBe(2);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+
 for (const width of [390, 1440]) {
   test(`external meeting creation and registration settings are usable at ${width}px`, async ({
     page,
@@ -3031,6 +3124,7 @@ test("mobile staff can generate an invitation without content or authorization a
   await page.goto(`${origin}/#/invitations`);
   await expect(page.locator(".invite-record")).toBeVisible();
   await expect(page.getByRole("tab", { name: "会议内容" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "修改名称" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "封面定位", exact: true }),
   ).toHaveCount(0);
