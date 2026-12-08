@@ -134,6 +134,7 @@
           v-else-if="active.type === 'agenda'"
           :key="active.id"
           :model-value="modelValue.agenda"
+          :guests="modelValue.guests"
           :campaign-id="campaignId"
           :disabled="disabled"
           @update:model-value="update({ agenda: $event })"

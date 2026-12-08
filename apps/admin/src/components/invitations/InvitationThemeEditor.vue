@@ -1,7 +1,7 @@
 <template>
   <section class="theme-editor">
     <h2>全局主题</h2>
-    <el-form-item label="正文排版">
+    <el-form-item v-if="modelValue.visualPreset !== 'tidal'" label="正文排版">
       <el-radio-group
         :model-value="design.layout || 'classic'"
         :disabled="disabled"

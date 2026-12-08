@@ -68,7 +68,7 @@
           <el-icon
             ><ArrowDown v-if="!expanded.includes(row.id)" /><ArrowUp
               v-else /></el-icon
-          ><span>{{ row.speaker || row.location || "嘉宾 · 地点 · 头像" }}</span
+          ><span>{{ guestNames(row) || row.speaker || row.location || "嘉宾 · 地点 · 头像" }}</span
           ><el-icon v-if="row.imageUrl"><Picture /></el-icon>
         </button>
         <div>
@@ -89,7 +89,26 @@
         </div>
       </div>
       <div v-if="expanded.includes(row.id)" class="agenda-detail-fields">
-        <el-form-item label="嘉宾"
+        <el-form-item v-if="availableGuests.length" class="agenda-linked" label="关联嘉宾">
+          <el-select
+            multiple
+            filterable
+            clearable
+            :model-value="row.guestIds || []"
+            :disabled="disabled"
+            :aria-label="`第${index + 1}条议程关联嘉宾`"
+            placeholder="从嘉宾介绍选择，可多选"
+            @update:model-value="edit(row.id, { guestIds: $event })"
+          >
+            <el-option
+              v-for="guest in availableGuests"
+              :key="guest.id"
+              :value="guest.id"
+              :label="[guest.name, guest.organization, guest.role].filter(Boolean).join(' · ')"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="row.guestIds?.length ? '补充说明' : '嘉宾'"
           ><el-input
             :model-value="row.speaker"
             :aria-label="`第${index + 1}条议程嘉宾`"
@@ -107,7 +126,7 @@
             @update:model-value="
               edit(row.id, { location: $event })
             " /></el-form-item
-        ><el-form-item class="agenda-avatar" label="嘉宾头像"
+        ><el-form-item v-if="!row.guestIds?.length" class="agenda-avatar" label="嘉宾头像"
           ><InvitationImageField
             :model-value="row.imageUrl || ''"
             :campaign-id="campaignId"
@@ -147,11 +166,12 @@ import {
   Delete,
 } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus";
-import type { InvitationAgendaItem } from "@conference/shared";
+import type { InvitationAgendaItem, InvitationGuest } from "@conference/shared";
 import InvitationImageField from "./InvitationImageField.vue";
 import InvitationAgendaImport from "./InvitationAgendaImport.vue";
 const props = defineProps<{
   modelValue: InvitationAgendaItem[];
+  guests: InvitationGuest[];
   campaignId: string;
   disabled?: boolean;
 }>();
@@ -172,6 +192,11 @@ const dates = computed(() => [
 const rows = computed(() =>
   props.modelValue.filter((row) => row.date === day.value),
 );
+const availableGuests = computed(() => props.guests.filter((guest) => guest.name?.trim()));
+function guestNames(row: InvitationAgendaItem) {
+  return row.guestIds?.map((id) => props.guests.find((guest) => guest.id === id)?.name)
+    .filter(Boolean).join("、");
+}
 const actions = [
   { name: "上移", icon: Top, kind: "up" },
   { name: "下移", icon: Bottom, kind: "down" },
@@ -378,6 +403,7 @@ async function renameDay() {
   min-width: 0;
   margin-bottom: 14px;
 }
+.agenda-linked,
 .agenda-avatar {
   grid-column: 1/-1;
 }

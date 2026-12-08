@@ -22,6 +22,7 @@ export interface InvitationAgendaItem {
   time: string;
   title: string;
   speaker: string;
+  guestIds?: string[];
   location: string;
   imageUrl?: string;
 }
@@ -94,7 +95,7 @@ export interface InvitationContent {
   heroOverlayOpacity: number;
   headingFont: "serif" | "sans";
   heroLayout: "immersive" | "poster";
-  visualPreset: "custom" | "tide" | "jade" | "editorial" | "booklet";
+  visualPreset: "custom" | (typeof INVITATION_PRESETS)[number]["id"];
   motion: "elegant" | "none";
   cover: InvitationCover;
   modules: InvitationModule[];
@@ -262,11 +263,9 @@ export function normalizeInvitationContent(input: unknown): InvitationContent {
       ? Math.max(0, Math.min(80, Math.round(source.heroOverlayOpacity)))
       : defaults.heroOverlayOpacity;
   result.heroLayout = source.heroLayout === "poster" ? "poster" : "immersive";
-  result.visualPreset = ["tide", "jade", "editorial", "booklet"].includes(
-    String(source.visualPreset),
-  )
-    ? (source.visualPreset as InvitationContent["visualPreset"])
-    : "custom";
+  result.visualPreset =
+    INVITATION_PRESETS.find((preset) => preset.id === source.visualPreset)?.id ||
+    "custom";
   result.motion = source.motion === "none" ? "none" : "elegant";
   result.cover = normalizeInvitationCover(source.cover);
   result.modules = normalizeInvitationModules(source.modules);
@@ -281,15 +280,6 @@ export function normalizeInvitationContent(input: unknown): InvitationContent {
     (Array.isArray(source[key]) ? (source[key] as unknown[]) : [])
       .slice(0, limit)
       .map(object);
-  result.agenda = items("agenda", 150).map((item, i) => ({
-    id: string(item.id, 80) || `agenda-${i}`,
-    date: string(item.date, 50),
-    time: string(item.time, 50),
-    title: string(item.title, 300),
-    speaker: string(item.speaker, 200),
-    location: string(item.location, 200),
-    imageUrl: invitationImageUrl(item.imageUrl),
-  }));
   result.guests = items("guests", 100).map((item, i) => ({
     id: string(item.id, 80) || `guest-${i}`,
     name: string(item.name, 80),
@@ -299,6 +289,22 @@ export function normalizeInvitationContent(input: unknown): InvitationContent {
     status: item.status === "CONFIRMED" ? "CONFIRMED" : "INVITED",
     biography: string(item.biography, 10000),
   }));
+  const availableGuests = new Set(result.guests.map((guest) => guest.id));
+  result.agenda = items("agenda", 150).map((item, i) => {
+    const guestIds = Array.isArray(item.guestIds)
+      ? [...new Set(item.guestIds.filter((id) => availableGuests.has(id)))]
+      : [];
+    return {
+      id: string(item.id, 80) || `agenda-${i}`,
+      date: string(item.date, 50),
+      time: string(item.time, 50),
+      title: string(item.title, 300),
+      speaker: string(item.speaker, 200),
+      ...(guestIds.length ? { guestIds } : {}),
+      location: string(item.location, 200),
+      imageUrl: invitationImageUrl(item.imageUrl),
+    };
+  });
   result.invitees = items("invitees", 500).map((item, i) => ({
     id: string(item.id, 80) || `invitee-${i}`,
     name: string(item.name, 80),
@@ -359,6 +365,16 @@ export interface InvitationRecord {
 }
 
 export const INVITATION_PRESETS = [
+  {
+    id: "tidal",
+    name: "观潮·金澜",
+    image: "/invitation-art/tidal-dawn.webp",
+    theme: "ceremony",
+    primaryColor: "#073F49",
+    accentColor: "#8F7045",
+    backgroundColor: "#FDF8E2",
+    headingFont: "serif",
+  },
   {
     id: "booklet",
     name: "观潮·会议长卷",
@@ -546,6 +562,8 @@ export function applyInvitationPreset(
 ): InvitationContent {
   const preset = INVITATION_PRESETS.find((item) => item.id === id);
   if (!preset) return content;
+  if (preset.id === "tidal" && content.visualPreset === "tidal")
+    return { ...content, coverImageUrl: preset.image };
   return {
     ...content,
     visualPreset: preset.id,
@@ -559,7 +577,18 @@ export function applyInvitationPreset(
     heroPosition: "center",
     heroTextColor: preset.id === "booklet" ? "#292a2c" : "#26322f",
     heroOverlayOpacity: 0,
-    motion: "elegant",
+    motion: preset.id === "tidal" ? content.motion : "elegant",
+    ...(preset.id === "tidal"
+      ? {
+          cover: { ...content.cover, mode: "template" as const },
+          heroTextColor: "#15130F",
+          design: {
+            ...normalizeInvitationPageDesign(content.design),
+            textColor: "#36322B",
+            backgroundImage: "",
+          },
+        }
+      : {}),
   };
 }
 

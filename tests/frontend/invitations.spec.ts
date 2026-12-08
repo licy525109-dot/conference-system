@@ -3057,6 +3057,43 @@ test("mobile staff can generate an invitation without content or authorization a
     animations: "disabled",
   });
 });
+test("tidal invitation links speakers in the editor and renders a solo and a panel on mobile", async ({ page }) => {
+  const doc = document();
+  doc.content.guests[0].imageUrl = "/invitation-art/jade-paper.jpg";
+  doc.content.guests.push({
+    ...doc.content.guests[0], id: "g2", name: "圆桌嘉宾", biography: "嘉宾介绍第二行",
+  });
+  doc.content.agenda[1].speaker = doc.content.guests[0].name;
+  const campaign = await adminFixture(page, ["*"], doc);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(`${origin}/#/invitations`);
+  await page.getByRole("tab", { name: "视觉与分享" }).click();
+  await page.getByRole("button", { name: /观潮·金澜/ }).click();
+  await page.getByRole("button", { name: "预览", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "邀请函预览" });
+  await expect(preview.locator(".tidal-cover")).toBeVisible();
+  await preview.getByRole("button", { name: "Close this dialog" }).click();
+  await page.getByRole("tab", { name: "会议内容", exact: true }).click();
+  await page.getByRole("button", { name: /会议议程/ }).first().click();
+  await page.getByRole("button", { name: "第1条议程详情" }).click();
+  await page.locator(".agenda-linked .el-select").click();
+  await page.getByRole("option", { name: /圆桌嘉宾/ }).click();
+  await page.getByRole("option", { name: /演示嘉宾/ }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect(page.locator(".invite-editor-toolbar")).toContainText("草稿已保存");
+  doc.content = normalizeInvitationContent(campaign.draft);
+  expect(doc.content.agenda[0].guestIds).toEqual(["g2", "g1"]);
+  await publicFixture(page, () => doc);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`${origin}/i/${token}`);
+  await expect(page.locator(".tidal-landscape")).toHaveJSProperty("complete", true);
+  await expect(page.locator(".invitation-agenda__day")).toHaveCount(2);
+  await expect(page.locator("#invitation-agenda .tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾"]);
+  await expect(page.locator(".tidal-solo")).toContainText("演示嘉宾");
+  expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
+});
+
 test("content editor applies full visual presets with live preview and save-and-publish", async ({
   page,
 }) => {

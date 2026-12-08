@@ -60,6 +60,13 @@
         :font-family="design.replaceAllFonts ? pageFont.family.value : ''"
       />
     </header>
+    <InvitationTidalCover
+      v-else-if="isTidal"
+      :content="content"
+      :recipient="document.recipient"
+      :image="assetUrl(content.coverImageUrl)"
+      :logo="assetUrl(content.logoUrl)"
+    />
     <header v-else class="invitation-hero">
       <img
         v-if="content.coverImageUrl"
@@ -126,6 +133,7 @@
       class="invitation-module-wrap"
       :data-module-id="module.id"
       :class="{
+        'tidal-stage': isTidal && (module.type === 'agenda' || module.type === 'guests'),
         'custom-module-text': !!module.style?.textColor,
         'custom-module-background':
           !!module.style?.backgroundColor || !!module.style?.backgroundImage,
@@ -141,7 +149,7 @@
         <span class="invitation-letter__eyebrow">{{
           module.title || "诚挚相邀"
         }}</span>
-        <div v-if="isBooklet" class="invitation-section__heading">
+        <div v-if="isBooklet || isTidal" class="invitation-section__heading">
           <span>{{ sectionNumbers.letter }}</span>
           <h2>{{ module.title }}</h2>
         </div>
@@ -163,7 +171,7 @@
             {{ paragraph }}
           </p></template
         >
-        <div v-if="!isBooklet" class="invitation-letter__signature">
+        <div v-if="!isBooklet && !isTidal" class="invitation-letter__signature">
           <span>期待与您相见</span
           ><strong>{{ content.host || "观潮会集" }}</strong>
         </div>
@@ -241,19 +249,27 @@
               <div>
                 <h3>{{ item.title }}</h3>
                 <div
-                  v-if="item.speaker || item.imageUrl"
+                  v-if="!isTidal && (item.speaker || item.imageUrl || item.presenters.length)"
                   class="invitation-agenda__speaker"
                 >
                   <img
-                    v-if="item.imageUrl"
+                    v-if="item.imageUrl && !item.presenters.length"
                     :src="assetUrl(item.imageUrl)"
                     :alt="item.speaker || '嘉宾头像'"
                     loading="lazy"
                   />
-                  <p v-if="item.speaker">{{ item.speaker }}</p>
+                  <p v-if="item.caption || item.presenters.length">{{ [item.caption, ...item.presenters.map(guest => guest.name)].filter(Boolean).join(" · ") }}</p>
                 </div>
+                <p v-if="isTidal && item.caption && (item.presenters.length || !item.imageUrl)">{{ item.caption }}</p>
                 <small v-if="item.location">{{ item.location }}</small>
               </div>
+              <InvitationTidalLineup
+                v-if="isTidal && (item.presenters.length || item.imageUrl)"
+                :guests="item.presenters"
+                :image="item.guestIds?.length ? '' : assetUrl(item.imageUrl || '')"
+                :speaker="item.speaker"
+                :asset-origin="assetOrigin"
+              />
             </div>
           </template>
         </div>
@@ -269,7 +285,14 @@
             <span>{{ sectionNumbers.guests }}</span>
             <h2>{{ module.title }}</h2>
           </div>
+          <InvitationTidalLineup
+            v-if="isTidal && module.settings?.layout !== 'list'"
+            :guests="content.guests"
+            :asset-origin="assetOrigin"
+            directory
+          />
           <div
+            v-else
             class="invitation-guests"
             :class="{
               'invitation-guests--list': module.settings?.layout === 'list',
@@ -542,8 +565,9 @@
       </section>
     </div>
     <footer class="invitation-footer">
+      <img v-if="isTidal" src="/invitation-art/guanchao-waves.svg" alt="" />
       <strong>{{ content.host || "观潮会集" }}</strong
-      ><span>每一次相聚，都让彼此更进一步。</span>
+      ><span v-if="!isTidal">每一次相聚，都让彼此更进一步。</span>
     </footer>
     <div class="invitation-actions" :class="{ 'share-only': document.registrationMode === 'none' }">
       <button
@@ -615,14 +639,13 @@ import {
 import InvitationCoverCanvas from "./InvitationCoverCanvas.vue";
 import InvitationExtraModule from "./InvitationExtraModule.vue";
 import InvitationKeywords from "./InvitationKeywords.vue";
+import InvitationTidalCover from "./InvitationTidalCover.vue";
+import InvitationTidalLineup from "./InvitationTidalLineup.vue";
+import { agendaPresenters, guestName } from "../../utils/invitation-presenters";
 import { useInvitationChapterNavigation } from "./useInvitationChapterNavigation";
 import { useInvitationFont } from "../../utils/invitation-font";
 import { API_BASE_URL } from "../../config";
 const props = defineProps<{ document: PublicInvitation; preview?: boolean }>();
-function guestName(value: string) {
-  const match = value.match(/^(.+?)\s*([（(][^）)]+[）)])$/);
-  return match ? { name: match[1], alias: match[2] } : { name: value, alias: "" };
-}
 defineEmits<{ register: []; share: [] }>();
 const content = computed(() => props.document.content);
 const design = computed(() =>
@@ -677,6 +700,7 @@ function keywordPresentation(module: InvitationModule) {
   );
 }
 const isBooklet = computed(() => content.value.visualPreset === "booklet");
+const isTidal = computed(() => content.value.visualPreset === "tidal");
 const venueIcons: Record<string, unknown> = {
   link: Link,
   location: Location,
@@ -700,20 +724,20 @@ const venueOrganizers = computed(() => {
 const sectionNumbers = computed(() =>
   Object.fromEntries(
     modules.value
-      .filter((module) => isBooklet.value || module.type !== "letter")
+      .filter((module) => isBooklet.value || isTidal.value || module.type !== "letter")
       .map((module, index) => [
         invitationModuleRepeatable(module.type) ? module.id : module.type,
         String(index + 1).padStart(2, "0"),
       ]),
   ),
 );
-const isProgram = computed(() => design.value.layout === "program");
+const isProgram = computed(() => !isTidal.value && design.value.layout === "program");
 const keyword = ref("");
 const rosterPage = ref(1);
 const documentElement = ref<HTMLElement>();
 const chapterNav = ref<HTMLElement>();
 const { currentChapter, jumpToChapter } = useInvitationChapterNavigation(
-  isProgram,
+  computed(() => isProgram.value || isTidal.value),
   documentElement,
   chapterNav,
   computed(() => navigationLinks.value.map((link) => moduleAnchor(link.module))),
@@ -750,7 +774,7 @@ const agendaSettings = computed(() =>
 const continuousAgenda = computed(
   () =>
     agendaSettings.value.agendaLayout === "continuous" ||
-    (agendaSettings.value.agendaLayout === "auto" && isBooklet.value),
+    (agendaSettings.value.agendaLayout === "auto" && (isBooklet.value || isTidal.value)),
 );
 const agendaStyle = computed(() => ({
   "--invite-agenda-title-size": `${agendaSettings.value.agendaTitleSize}px`,
@@ -759,13 +783,21 @@ const agendaStyle = computed(() => ({
   "--invite-agenda-weight": agendaSettings.value.agendaWeight,
   "--invite-agenda-padding": `${agendaSettings.value.agendaPadding}px`,
 }));
-const agenda = computed(() =>
-  continuousAgenda.value
+const agenda = computed(() => {
+  const rows = continuousAgenda.value
     ? days.value.flatMap((day) =>
         content.value.agenda.filter((item) => item.date === day),
       )
-    : content.value.agenda.filter((item) => item.date === selectedDay.value),
-);
+    : content.value.agenda.filter((item) => item.date === selectedDay.value);
+  const infer = isTidal.value && modules.value.some((module) => module.type === "guests");
+  return rows.map((item) => {
+    const presenters = agendaPresenters(item, content.value.guests, infer);
+    const caption = presenters.length && (!item.guestIds?.length ||
+      presenters.some((guest) => guestName(guest.name).name === item.speaker || guest.name === item.speaker))
+      ? "" : item.speaker;
+    return { ...item, presenters, caption };
+  });
+});
 const paragraphs = computed(() =>
   content.value.introduction.split(/\n+/).filter(Boolean),
 );
@@ -899,7 +931,7 @@ const safePhone = computed(() =>
 );
 const themeStyle = computed(() => ({
   "--invite-nav-offset":
-    navigationLinks.value.length && navigation.value.sticky ? (isProgram.value ? "54px" : "70px") : "0px",
+    navigationLinks.value.length && navigation.value.sticky ? (isProgram.value || isTidal.value ? "54px" : "70px") : "0px",
   "--invite-duration": `${effects.value.duration}ms`,
   "--invite-primary": content.value.primaryColor,
   "--invite-accent": content.value.accentColor,
@@ -2453,3 +2485,4 @@ const themeStyle = computed(() => ({
 }
 </style>
 <style src="./invitation-program.css"></style>
+<style src="./invitation-tidal.css"></style>

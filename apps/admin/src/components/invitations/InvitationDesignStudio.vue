@@ -63,6 +63,7 @@
           >
             <div
               class="studio-preset-art"
+              :class="{ 'studio-tidal': preset.id === 'tidal' }"
               :style="{
                 color: preset.primaryColor,
                 fontFamily:
@@ -71,11 +72,15 @@
                     : 'inherit',
               }"
             >
-              <img :src="preset.image" alt="" /><span>诚挚相邀</span
+              <img :src="preset.image" alt="" />
+              <img v-if="preset.id === 'tidal'" class="tidal-preview-motto" src="/invitation-art/tidal-motto.webp" alt="潮起谋局，潮落定势" />
+              <template v-else>
+              <span>诚挚相邀</span
               ><strong>{{ modelValue.title || "观潮会集" }}</strong
               ><small>{{
                 preset.id === "booklet" ? "九章 · 会议长卷" : "INVITATION"
               }}</small>
+              </template>
               <el-icon v-if="modelValue.visualPreset === preset.id"
                 ><Check
               /></el-icon>
@@ -134,7 +139,7 @@
                 @update:model-value="set('logoUrl', $event)"
             /></el-form-item>
             <div class="studio-options">
-              <el-form-item label="封面构图"
+              <el-form-item v-if="modelValue.visualPreset !== 'tidal'" label="封面构图"
                 ><el-radio-group
                   :model-value="modelValue.heroLayout"
                   @update:model-value="set('heroLayout', $event)"
@@ -155,7 +160,7 @@
                   @update:model-value="set('backgroundColor', $event)"
               /></el-form-item>
             </div>
-            <el-form-item label="图片焦点"
+            <el-form-item v-if="modelValue.visualPreset !== 'tidal'" label="图片焦点"
               ><el-radio-group
                 :model-value="modelValue.heroPosition"
                 @update:model-value="set('heroPosition', $event)"
@@ -494,7 +499,7 @@ function customCover(url: string) {
   emit("update:modelValue", {
     ...props.modelValue,
     coverImageUrl: url,
-    visualPreset: "custom",
+    visualPreset: props.modelValue.visualPreset === "tidal" ? "tidal" : "custom",
   });
 }
 async function insertVariable(name: string) {
@@ -548,7 +553,7 @@ async function insertVariable(name: string) {
 }
 .studio-effect-options {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 32px;
 }
@@ -845,6 +850,18 @@ async function insertVariable(name: string) {
 }
 .studio-preset-art img {
   object-fit: fill;
+}
+.studio-preset-art.studio-tidal > img {
+  object-fit: cover;
+  object-position: 48% bottom;
+}
+.studio-preset-art.studio-tidal .tidal-preview-motto {
+  top: 10%;
+  left: 9%;
+  width: 82%;
+  height: 32%;
+  object-fit: contain;
+  object-position: center;
 }
 @media (max-width: 640px) {
   .studio-preset-art {

@@ -235,6 +235,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { agendaPresenters } from "../../utils/invitation-presenters";
 import { computed, defineAsyncComponent, ref, useId, watch } from "vue";
 import {
   Link,
@@ -338,7 +339,8 @@ const results = computed(() => {
           type: "agenda",
           id: item.id,
           title: item.title,
-          description: item.speaker,
+          description: [item.speaker, ...agendaPresenters(item, props.content.guests, false)
+            .map((guest) => guest.name)].filter(Boolean).join(" · "),
           date: item.date,
           label: "议程",
         }))
