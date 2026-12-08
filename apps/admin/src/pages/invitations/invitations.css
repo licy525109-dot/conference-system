@@ -51,8 +51,25 @@
   flex-wrap: wrap;
   padding: 22px 0 12px;
 }
-.invite-campaign-bar > .el-select {
-  width: min(100%, 440px);
+.invite-campaign-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.invite-campaign-choice > .el-select {
+  width: 440px;
+  min-width: 0;
+}
+.invite-campaign-choice > .el-button {
+  flex-shrink: 0;
+}
+.invite-rename-hint {
+  margin: 20px 0 0;
+  color: var(--admin-color-muted, #606266);
+  font-size: 13px;
+  line-height: 1.6;
 }
 .invite-publish-date {
   font-size: 12px;
@@ -385,7 +402,7 @@
     min-width: 0;
     font-size: 12px;
   }
-  .invite-campaign-bar > .el-select {
+  .invite-campaign-choice {
     width: 100%;
   }
   .invite-theme-options {
