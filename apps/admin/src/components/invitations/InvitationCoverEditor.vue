@@ -313,7 +313,10 @@ function removeLayer() {
   selectedId.value = "";
 }
 function setImage(url: string) {
-  update({ coverImageUrl: url, visualPreset: "custom" });
+  update({
+    coverImageUrl: url,
+    visualPreset: props.modelValue.visualPreset === "tidal" ? "tidal" : "custom",
+  });
 }
 function setDimensions(size: { width: number; height: number }) {
   if (

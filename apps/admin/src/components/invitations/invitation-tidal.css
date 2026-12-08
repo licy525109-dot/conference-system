@@ -1,0 +1,168 @@
+/* The cover, schedule and portraits share one ink ground. Other chapters use the paper palette. */
+.invitation-document.invitation-preset--tidal {
+  --tidal-deep: #043843;
+  --tidal-gold: #f5d699;
+  --tidal-rule: rgb(233 208 160 / 30%);
+  max-width: 680px;
+  margin-inline: auto;
+}
+.invitation-document.invitation-preset--tidal .invitation-nav {
+  gap: 22px;
+  padding-inline: 5cqw;
+  background: var(--tidal-deep);
+  border-block: 1px solid var(--tidal-rule);
+}
+.invitation-document.invitation-preset--tidal .invitation-nav a {
+  padding: 12px 0 10px;
+  font-size: 13px;
+  color: #fdf8e2;
+}
+.invitation-document.invitation-preset--tidal .invitation-nav a[aria-current],
+.invitation-document.invitation-preset--tidal .invitation-nav a:hover {
+  color: var(--tidal-gold);
+  box-shadow: inset 0 -2px var(--tidal-gold);
+}
+.invitation-document.invitation-preset--tidal .invitation-section {
+  padding: var(--module-padding, clamp(26px, 7cqw, 44px)) 5.4cqw;
+}
+.invitation-document.invitation-preset--tidal .invitation-section__heading {
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.invitation-document.invitation-preset--tidal .invitation-section__heading > span,
+.invitation-preset--tidal .invitation-letter__eyebrow {
+  display: none;
+}
+.invitation-document.invitation-preset--tidal .invitation-section__heading h2 {
+  color: var(--invite-module-text, var(--invite-primary));
+  font-size: clamp(21px, 5.7cqw, 31px);
+  letter-spacing: .08em;
+  line-height: 1.4;
+  font-weight: 750;
+  margin: 0;
+}
+.invitation-preset--tidal .invitation-section__heading::after {
+  content: "";
+  display: block;
+  width: 46px;
+  height: 10px;
+  background: url("/invitation-art/guanchao-waves.svg") center / contain no-repeat;
+}
+.invitation-preset--tidal .tidal-stage:not(.custom-module-background) {
+  background: var(--tidal-deep);
+}
+.invitation-preset--tidal .tidal-stage {
+  --stage-ink: var(--invite-module-text, #fdf8e2);
+  --stage-detail: var(--invite-module-text, #c8dfdc);
+  --stage-gold: var(--tidal-gold);
+  color: var(--stage-ink);
+}
+.invitation-preset--tidal .tidal-stage.custom-module-background {
+  --stage-ink: var(--invite-module-text, var(--invite-body-color));
+  --stage-detail: var(--stage-ink);
+  --stage-gold: var(--invite-primary);
+}
+.invitation-preset--tidal .tidal-stage .invitation-band {
+  background: transparent;
+}
+.invitation-document.invitation-preset--tidal .tidal-stage .invitation-section__heading h2 {
+  color: var(--stage-gold);
+}
+.invitation-preset--tidal .tidal-stage .invitation-section__heading::after {
+  filter: brightness(1.75);
+}
+.invitation-document.invitation-preset--tidal .invitation-agenda {
+  padding: 0 clamp(13px, 4.2cqw, 26px);
+  margin-inline: -1.4cqw;
+  border: 1px solid var(--tidal-rule);
+  border-radius: 18px;
+  background: linear-gradient(122deg, rgb(93 179 174 / 19%), rgb(55 145 143 / 8%));
+}
+.invitation-document.invitation-preset--tidal .invitation-agenda__day {
+  position: relative;
+  padding: 18px 0 12px;
+  border-bottom: 1px solid var(--tidal-rule);
+  color: var(--stage-gold);
+  font: 700 clamp(18px, 4.9cqw, 24px)/1.45 var(--invite-heading);
+  letter-spacing: .06em;
+}
+.invitation-preset--tidal .invitation-agenda__day::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 38px;
+  height: 2px;
+  background: currentColor;
+}
+.invitation-document.invitation-preset--tidal .invitation-agenda__row {
+  grid-template-columns: minmax(0, min(32%, 6.5em)) minmax(0, 1fr);
+  padding-block: var(--invite-agenda-padding);
+  gap: 10px;
+  border: 0;
+}
+.invitation-preset--tidal .tidal-stage .invitation-agenda__row + .invitation-agenda__row {
+  border-top: 1px solid rgb(210 229 213 / 14%);
+}
+.invitation-document.invitation-preset--tidal .invitation-agenda__row time {
+  font-size: var(--invite-agenda-meta-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--stage-gold);
+}
+.invitation-preset--tidal .tidal-stage .invitation-agenda__row h3 {
+  color: var(--stage-ink);
+  text-wrap: pretty;
+}
+.invitation-preset--tidal .tidal-stage .invitation-agenda__row :is(p, small),
+.invitation-preset--tidal .tidal-stage .invitation-footnote {
+  color: var(--stage-detail);
+}
+.invitation-preset--tidal .tidal-stage .invitation-days button {
+  color: var(--stage-ink);
+  border-color: var(--tidal-rule);
+}
+.invitation-preset--tidal .tidal-stage .invitation-days button.active {
+  background: var(--stage-gold);
+  color: var(--tidal-deep);
+}
+.invitation-preset--tidal .tidal-stage .invitation-guests .invitation-guest {
+  color: var(--invite-body-color);
+  background: var(--invite-paper);
+}
+.invitation-document.invitation-preset--tidal .invitation-footer {
+  gap: 12px;
+  background: var(--invite-paper);
+  font-size: 15px;
+  padding-top: 36px;
+}
+.invitation-preset--tidal .invitation-footer img { width: 60px; }
+.invitation-document.invitation-preset--tidal .invitation-actions {
+  max-width: 680px;
+  margin: auto;
+  background: #fffaf0;
+  border-top-color: #d8c9ab;
+  padding: 9px 18px calc(9px + env(safe-area-inset-bottom));
+}
+.invitation-preset--tidal .invitation-actions.share-only {
+  justify-content: center;
+}
+.invitation-preset--tidal .invitation-actions.share-only .invitation-share {
+  flex-direction: row;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 14px !important;
+}
+.invitation-preset--tidal .invitation-register > button {
+  min-height: 44px;
+  border-radius: 6px;
+  background: var(--invite-primary);
+  color: #fdf8e2;
+}
+@media (min-width: 681px) {
+  .invitation-app:has(.invitation-preset--tidal) {
+    max-width: none;
+    background: #ebe5d8;
+  }
+}

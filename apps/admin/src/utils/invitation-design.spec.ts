@@ -16,12 +16,50 @@ import {
   invitationNavigationLinks,
   invitationVisibleModules,
   applyInvitationBooklet,
+  applyInvitationPreset,
   invitationAssetUrl,
   normalizeInvitationModuleSettings,
   INVITATION_CUSTOM_FONT,
   INVITATION_DISCUSSION_NOTE,
   INVITATION_ROSTER_NOTE,
 } from "@conference/shared";
+import { agendaPresenters } from "./invitation-presenters";
+
+test("tidal preset round-trips existing facts, selected speakers and unique legacy names", () => {
+  const original = normalizeInvitationContent({
+    title: "行业闭门会",
+    guests: [
+      { id: "a", name: "王文（小王）" },
+      { id: "b", name: "程安" },
+      { id: "c", name: "程安" },
+    ],
+    agenda: [
+      { title: "圆桌", guestIds: ["c", "a", "c", "missing", 4] },
+      { speaker: "王文" },
+      { speaker: "程安" },
+      { speaker: "王文、待定" },
+    ],
+    registration: { mode: "none" },
+    motion: "none",
+  });
+  const saved = normalizeInvitationContent(
+    JSON.parse(JSON.stringify(applyInvitationPreset(original, "tidal"))),
+  );
+  assert.equal(saved.visualPreset, "tidal");
+  assert.equal(saved.coverImageUrl, "/invitation-art/tidal-dawn.webp");
+  assert.equal(invitationAssetUrl("/invitation-art/tidal-fake.webp"), "");
+  assert.equal(saved.motion, "none");
+  assert.equal(saved.title, original.title);
+  assert.deepEqual(saved.agenda, original.agenda);
+  assert.deepEqual(saved.registration, original.registration);
+  assert.deepEqual(saved.agenda[0].guestIds, ["c", "a"]);
+  saved.guests[2].name = "林舟";
+  assert.deepEqual(agendaPresenters(saved.agenda[0], saved.guests, true).map(g => g.name), ["林舟", "王文（小王）"]);
+  assert.deepEqual(agendaPresenters(saved.agenda[1], saved.guests, true), [saved.guests[0]]);
+  assert.deepEqual(agendaPresenters(saved.agenda[1], saved.guests, false), []);
+  assert.deepEqual(agendaPresenters(saved.agenda[2], original.guests, true), []);
+  assert.deepEqual(agendaPresenters(saved.agenda[3], saved.guests, true), []);
+});
 
 test("roster notes default only for missing or invalid settings and preserve explicit clearing", () => {
   for (const value of [null, {}, { inviteeNote: null }, { inviteeNote: 123 }])
