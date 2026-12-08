@@ -1,13 +1,20 @@
 <template>
   <header class="tidal-cover">
-    <div class="tidal-painting">
-      <img v-if="image" class="tidal-landscape" :src="image" alt="" fetchpriority="high" />
+    <img
+      v-if="image && !image.endsWith(TIDAL_COVER)"
+      class="tidal-replacement"
+      :src="image"
+      :alt="content.title"
+      fetchpriority="high"
+    />
+    <div v-else class="tidal-painting">
+      <img class="tidal-landscape" :src="image || TIDAL_COVER" alt="" fetchpriority="high" />
       <div class="tidal-top">
         <img :src="logo || '/invitation-art/guanchao-gold.svg'" :alt="logo ? content.host : '观潮会集'" />
         <span>专属邀请函</span>
       </div>
       <div class="tidal-title" :class="{ 'tidal-long': title.length > 24 }">
-        <img src="/invitation-art/tidal-motto.webp" alt="潮起谋局，潮落定势" />
+        <span class="tidal-motto" role="img" aria-label="潮起谋局，潮落定势"></span>
         <h1 :aria-label="content.title || '会议邀请函'">
           {{ title }}<span v-if="station">{{ station }}</span>
         </h1>
@@ -30,7 +37,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Calendar, Location } from "@element-plus/icons-vue";
-import type { InvitationContent, PublicInvitation } from "@conference/shared";
+import { TIDAL_COVER, type InvitationContent, type PublicInvitation } from "@conference/shared";
 
 const props = defineProps<{
   content: InvitationContent;
@@ -48,15 +55,20 @@ const title = computed(() => {
 <style scoped>
 .tidal-cover {
   container-type: inline-size;
-  background: var(--tidal-deep);
-  color: #fdf8e2;
+  background: var(--tidal-ivory);
+  color: var(--invite-body-color);
+}
+.tidal-replacement {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .tidal-painting {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: 5cqw 5.6cqw 54cqw;
-  background: #fbeacb;
+  padding: 5cqw 5.6cqw 56cqw;
+  background: #fdf5e9;
 }
 .tidal-landscape {
   position: absolute;
@@ -72,11 +84,11 @@ const title = computed(() => {
   content: "";
   position: absolute;
   inset: 0;
-  background: rgb(12 26 28 / var(--invite-hero-overlay));
+  background: rgb(28 18 4 / var(--invite-hero-overlay));
   z-index: -1;
 }
 .tidal-painting::after {
-  background: linear-gradient(transparent 90%, var(--tidal-deep));
+  background: linear-gradient(transparent 89%, var(--tidal-ivory));
 }
 .tidal-top {
   display: flex;
@@ -114,7 +126,7 @@ const title = computed(() => {
   margin-top: 7cqw;
   min-height: 24cqw;
 }
-.tidal-title img {
+.tidal-title .tidal-motto {
   width: 100%;
   height: auto;
   aspect-ratio: 2;
@@ -143,7 +155,7 @@ const title = computed(() => {
 .tidal-invite {
   position: relative;
   text-align: center;
-  padding: 0 5cqw 5cqw;
+  padding: 3cqw 5cqw 5.5cqw;
 }
 .tidal-greeting {
   display: flex;
@@ -151,7 +163,7 @@ const title = computed(() => {
   justify-content: center;
   gap: .55em;
   font-family: var(--invite-heading);
-  color: var(--tidal-gold);
+  color: var(--invite-primary);
   font-size: clamp(16px, 4.4cqw, 23px);
   line-height: 1.55;
 }
@@ -183,7 +195,7 @@ const title = computed(() => {
   gap: 7px 1.2em;
   margin-top: 3.8cqw;
   padding-top: 3.2cqw;
-  border-top: 1px solid rgb(216 201 171 / 28%);
+  border-top: 1px solid var(--tidal-rule);
   font-size: clamp(12px, 3.45cqw, 17px);
   line-height: 1.6;
 }
@@ -194,12 +206,12 @@ const title = computed(() => {
   gap: .45em;
 }
 .tidal-cover .tidal-where svg {
-  color: var(--tidal-gold);
+  color: var(--invite-primary);
   width: 1.18em;
   height: 1.18em;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .invitation-motion .tidal-title img {
+  .invitation-motion .tidal-title .tidal-motto {
     animation: tidal-ink var(--invite-duration) .08s cubic-bezier(.2,.78,.24,1) both;
   }
   .invitation-motion .tidal-title h1,

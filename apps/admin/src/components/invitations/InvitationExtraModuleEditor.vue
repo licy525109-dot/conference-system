@@ -76,7 +76,7 @@
           patchSettings({ layout: $event === 'list' ? 'list' : 'grid' })
         "
         ><el-radio-button value="grid">{{
-          module.type === "guests" ? "照片网格" : "网格"
+          module.type === "guests" ? (guestDirectory ? "嘉宾名单" : "照片网格") : "网格"
         }}</el-radio-button
         ><el-radio-button value="list">{{
           module.type === "guests" ? "人物介绍卡" : "纵向列表"
@@ -435,6 +435,7 @@ import InvitationOrganizationImport from "./InvitationOrganizationImport.vue";
 import InvitationOrganizationCanvasEditor from "./InvitationOrganizationCanvasEditor.vue";
 import InvitationContactsEditor from "./InvitationContactsEditor.vue";
 const props = defineProps<{
+  guestDirectory?: boolean;
   module: InvitationModule;
   campaignId: string;
   disabled?: boolean;

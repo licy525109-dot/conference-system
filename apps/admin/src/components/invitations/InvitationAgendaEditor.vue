@@ -89,6 +89,17 @@
         </div>
       </div>
       <div v-if="expanded.includes(row.id)" class="agenda-detail-fields">
+        <el-form-item v-if="tidal" class="agenda-linked" label="环节形式">
+          <el-radio-group
+            :model-value="isInvitationRoundtable(row)"
+            :disabled="disabled"
+            :aria-label="`第${index + 1}条议程形式`"
+            @update:model-value="edit(row.id, { roundtable: $event === true })"
+          >
+            <el-radio-button :value="false">常规议程</el-radio-button>
+            <el-radio-button :value="true">圆桌讨论</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item v-if="availableGuests.length" class="agenda-linked" label="关联嘉宾">
           <el-select
             multiple
@@ -97,7 +108,7 @@
             :model-value="row.guestIds || []"
             :disabled="disabled"
             :aria-label="`第${index + 1}条议程关联嘉宾`"
-            placeholder="从嘉宾介绍选择，可多选"
+            :placeholder="tidal && isInvitationRoundtable(row) ? '选择圆桌嘉宾，建议 3–4 位' : '从嘉宾介绍选择，可多选'"
             @update:model-value="edit(row.id, { guestIds: $event })"
           >
             <el-option
@@ -166,12 +177,13 @@ import {
   Delete,
 } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus";
-import type { InvitationAgendaItem, InvitationGuest } from "@conference/shared";
+import { isInvitationRoundtable, type InvitationAgendaItem, type InvitationGuest } from "@conference/shared";
 import InvitationImageField from "./InvitationImageField.vue";
 import InvitationAgendaImport from "./InvitationAgendaImport.vue";
 const props = defineProps<{
   modelValue: InvitationAgendaItem[];
   guests: InvitationGuest[];
+  tidal?: boolean;
   campaignId: string;
   disabled?: boolean;
 }>();

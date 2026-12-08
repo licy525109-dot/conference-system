@@ -360,7 +360,7 @@ export function createInvitationModule(
 export function invitationAssetUrl(value: unknown): string {
   const url = str(value, 1500).trim();
   if (
-    /^\/invitation-art\/(?:(?:tide-paper|jade-paper|booklet-pattern)\.jpg|booklet-(?:cover|waves)\.png|tidal-dawn\.webp)$/.test(
+    /^\/invitation-art\/(?:(?:tide-paper|jade-paper|booklet-pattern)\.jpg|booklet-(?:cover|waves)\.png|tidal-(?:dawn|gold)\.webp)$/.test(
       url,
     )
   )

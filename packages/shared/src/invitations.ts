@@ -23,6 +23,7 @@ export interface InvitationAgendaItem {
   title: string;
   speaker: string;
   guestIds?: string[];
+  roundtable?: boolean;
   location: string;
   imageUrl?: string;
 }
@@ -219,6 +220,12 @@ export function invitationImageUrl(value: unknown): string {
     return "";
   }
 }
+export const TIDAL_COVER = "/invitation-art/tidal-gold.webp";
+
+export function isInvitationRoundtable(item: InvitationAgendaItem): boolean {
+  return item.roundtable ?? /圆桌|\bpanel\b/i.test(item.title);
+}
+
 export function normalizeInvitationContent(input: unknown): InvitationContent {
   const source = object(input);
   const defaults = createInvitationContent();
@@ -268,6 +275,11 @@ export function normalizeInvitationContent(input: unknown): InvitationContent {
     "custom";
   result.motion = source.motion === "none" ? "none" : "elegant";
   result.cover = normalizeInvitationCover(source.cover);
+  if (result.visualPreset === "tidal") {
+    if (result.primaryColor.toUpperCase() === "#073F49") result.primaryColor = "#795F39";
+    if (result.cover.mode === "template" && result.coverImageUrl === "/invitation-art/tidal-dawn.webp")
+      result.coverImageUrl = TIDAL_COVER;
+  }
   result.modules = normalizeInvitationModules(source.modules);
   result.navigation = normalizeInvitationNavigation(
     source.navigation,
@@ -301,6 +313,7 @@ export function normalizeInvitationContent(input: unknown): InvitationContent {
       title: string(item.title, 300),
       speaker: string(item.speaker, 200),
       ...(guestIds.length ? { guestIds } : {}),
+      ...(typeof item.roundtable === "boolean" ? { roundtable: item.roundtable } : {}),
       location: string(item.location, 200),
       imageUrl: invitationImageUrl(item.imageUrl),
     };
@@ -368,9 +381,9 @@ export const INVITATION_PRESETS = [
   {
     id: "tidal",
     name: "观潮·金澜",
-    image: "/invitation-art/tidal-dawn.webp",
+    image: TIDAL_COVER,
     theme: "ceremony",
-    primaryColor: "#073F49",
+    primaryColor: "#795F39",
     accentColor: "#8F7045",
     backgroundColor: "#FDF8E2",
     headingFont: "serif",

@@ -195,7 +195,7 @@
               <span class="invitation-highlight__index">{{
                 String(index + 1).padStart(2, "0")
               }}</span>
-              <div>
+              <div class="agenda-summary">
                 <h3>{{ item.title }}</h3>
                 <p>{{ item.description }}</p>
               </div>
@@ -266,6 +266,7 @@
               <InvitationTidalLineup
                 v-if="isTidal && (item.presenters.length || item.imageUrl)"
                 :guests="item.presenters"
+                :roundtable="isInvitationRoundtable(item)"
                 :image="item.guestIds?.length ? '' : assetUrl(item.imageUrl || '')"
                 :speaker="item.speaker"
                 :asset-origin="assetOrigin"
@@ -285,12 +286,38 @@
             <span>{{ sectionNumbers.guests }}</span>
             <h2>{{ module.title }}</h2>
           </div>
-          <InvitationTidalLineup
-            v-if="isTidal && module.settings?.layout !== 'list'"
-            :guests="content.guests"
-            :asset-origin="assetOrigin"
-            directory
-          />
+          <template v-if="isTidal && module.settings?.layout !== 'list'">
+            <div class="invitation-roster-tools">
+              <label class="invitation-search">
+                <Search /><input v-model="guestQuery" type="search" placeholder="查找姓名或机构" aria-label="查找嘉宾姓名或机构" />
+              </label>
+            </div>
+            <table class="invitation-roster tidal-directory">
+              <caption class="invitation-sr-only">{{ module.title }}</caption>
+              <colgroup><col class="roster-number" /><col class="roster-name" /><col /></colgroup>
+              <thead>
+                <tr><th scope="col">序号</th><th scope="col">姓名</th><th scope="col">嘉宾介绍</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="{ guest, index, summary, more } in directory" :key="guest.id" :data-guest-id="guest.id">
+                  <td>{{ String(index + 1).padStart(2, "0") }}</td>
+                  <th scope="row">
+                    {{ guestName(guest.name).name }}<span>{{ guestName(guest.name).alias }}</span>
+                    <span v-if="guest.status === 'CONFIRMED'">确认出席</span>
+                    <span v-else-if="!module.title.includes('拟邀')">拟邀</span>
+                  </th>
+                  <td>
+                    <details v-if="more">
+                      <summary>{{ summary }}</summary>
+                      <div>{{ more }}</div>
+                    </details>
+                    <template v-else>{{ summary || "—" }}</template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="!directory.length" class="invitation-footnote">没有找到相关嘉宾</p>
+          </template>
           <div
             v-else
             class="invitation-guests"
@@ -620,6 +647,7 @@ import {
 } from "@element-plus/icons-vue";
 import {
   matchInvitationInvitee,
+  isInvitationRoundtable,
   normalizeInvitationCover,
   normalizeInvitationModules,
   normalizeInvitationNavigation,
@@ -641,8 +669,8 @@ import InvitationExtraModule from "./InvitationExtraModule.vue";
 import InvitationKeywords from "./InvitationKeywords.vue";
 import InvitationTidalCover from "./InvitationTidalCover.vue";
 import InvitationTidalLineup from "./InvitationTidalLineup.vue";
-import { agendaPresenters, guestName } from "../../utils/invitation-presenters";
-import { useInvitationChapterNavigation } from "./useInvitationChapterNavigation";
+import { agendaPresenters, guestName, presenterRole } from "../../utils/invitation-presenters";
+import { scrollContainer, useInvitationChapterNavigation } from "./useInvitationChapterNavigation";
 import { useInvitationFont } from "../../utils/invitation-font";
 import { API_BASE_URL } from "../../config";
 const props = defineProps<{ document: PublicInvitation; preview?: boolean }>();
@@ -733,6 +761,17 @@ const sectionNumbers = computed(() =>
 );
 const isProgram = computed(() => !isTidal.value && design.value.layout === "program");
 const keyword = ref("");
+const guestQuery = ref("");
+const directory = computed(() => {
+  const query = guestQuery.value.trim().toLowerCase();
+  return content.value.guests.flatMap((guest, index) => {
+    const bio = guest.biography?.trim() || "";
+    if (![guest.name, guest.organization, guest.role, bio].join(" ").toLowerCase().includes(query)) return [];
+    const summary = presenterRole(guest);
+    const more = guest.organization || guest.role ? bio : bio.slice(summary.length).trim();
+    return [{ guest, index, summary, more }];
+  });
+});
 const rosterPage = ref(1);
 const documentElement = ref<HTMLElement>();
 const chapterNav = ref<HTMLElement>();
@@ -858,6 +897,7 @@ async function navigateResult(item: {
 }) {
   if (item.type === "invitees") return locateRoster(item.id);
   if (item.type === "agenda") selectedDay.value = item.date || "";
+  if (item.type === "guests") guestQuery.value = "";
   await nextTick();
   const attribute = item.type === "agenda" ? "data-agenda-id" : "data-guest-id";
   const target = Array.from(
@@ -889,6 +929,34 @@ function moduleStyle(module: InvitationModule) {
   };
 }
 let observer: IntersectionObserver | undefined;
+// A chapter can span several screens. Track the individual entries in the
+// actual scroller, including the editor's phone frame. Re-arm on reverse scroll.
+watch(
+  [documentElement, isTidal, () => effects.value.entrance, agenda, guestQuery, modules],
+  ([root, tidal, entrance], _, onCleanup) => {
+    if (!root || !tidal || entrance === "none" || !("IntersectionObserver" in window)) return;
+    const targets = root.querySelectorAll(
+      ".invitation-agenda__row, .tidal-solo, .tidal-group, .tidal-stage [data-guest-id]",
+    );
+    const fade = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const available = entry.rootBounds?.height || window.innerHeight;
+        const threshold = Math.min(entry.boundingClientRect.height, available) * 0.25;
+        entry.target.classList.toggle("tidal-edge", !entry.isIntersecting || entry.intersectionRect.height < threshold);
+      }
+    }, {
+      root: scrollContainer(root),
+      rootMargin: "-50px 0px -58px",
+      threshold: [0, 0.05, 0.1, 0.15, 0.2, 0.26],
+    });
+    targets.forEach((target) => fade.observe(target));
+    onCleanup(() => {
+      fade.disconnect();
+      targets.forEach((target) => target.classList.remove("tidal-edge"));
+    });
+  },
+  { flush: "post", immediate: true },
+);
 function observeSections() {
   observer?.disconnect();
   documentElement.value
@@ -914,7 +982,7 @@ function observeSections() {
   documentElement.value
     ?.querySelectorAll(".invitation-section")
     .forEach((element) => {
-      if (element.getBoundingClientRect().top > window.innerHeight) {
+      if (!element.closest(".tidal-stage") && element.getBoundingClientRect().top > window.innerHeight) {
         element.classList.add("invitation-reveal");
         observer?.observe(element);
       }

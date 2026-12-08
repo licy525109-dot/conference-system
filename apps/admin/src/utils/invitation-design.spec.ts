@@ -17,6 +17,7 @@ import {
   invitationVisibleModules,
   applyInvitationBooklet,
   applyInvitationPreset,
+  isInvitationRoundtable,
   invitationAssetUrl,
   normalizeInvitationModuleSettings,
   INVITATION_CUSTOM_FONT,
@@ -46,7 +47,17 @@ test("tidal preset round-trips existing facts, selected speakers and unique lega
     JSON.parse(JSON.stringify(applyInvitationPreset(original, "tidal"))),
   );
   assert.equal(saved.visualPreset, "tidal");
-  assert.equal(saved.coverImageUrl, "/invitation-art/tidal-dawn.webp");
+  assert.equal(saved.coverImageUrl, "/invitation-art/tidal-gold.webp");
+  assert.equal(saved.primaryColor, "#795F39");
+  assert.equal(isInvitationRoundtable(saved.agenda[0]), true);
+  assert.equal(isInvitationRoundtable(saved.agenda[1]), false);
+  const legacy = normalizeInvitationContent({
+    ...saved, primaryColor: "#073F49", coverImageUrl: "/invitation-art/tidal-dawn.webp",
+    agenda: [{ title: "圆桌", roundtable: false }, { title: "对话", roundtable: true }, { title: "PANEL 02" }],
+  });
+  assert.equal(legacy.primaryColor, saved.primaryColor);
+  assert.equal(legacy.coverImageUrl, saved.coverImageUrl);
+  assert.deepEqual(legacy.agenda.map(isInvitationRoundtable), [false, true, true]);
   assert.equal(invitationAssetUrl("/invitation-art/tidal-fake.webp"), "");
   assert.equal(saved.motion, "none");
   assert.equal(saved.title, original.title);
