@@ -73,7 +73,7 @@
               }"
             >
               <img :src="preset.image" alt="" />
-              <img v-if="preset.id === 'tidal'" class="tidal-preview-motto" src="/invitation-art/tidal-motto.webp" alt="潮起谋局，潮落定势" />
+              <i v-if="preset.id === 'tidal'" class="tidal-motto" aria-hidden="true"></i>
               <template v-else>
               <span>诚挚相邀</span
               ><strong>{{ modelValue.title || "观潮会集" }}</strong
@@ -92,6 +92,23 @@
             /></span>
           </button>
         </div>
+        <el-collapse v-if="modelValue.visualPreset === 'tidal'" class="studio-advanced">
+          <el-collapse-item title="替换通用封面" name="tidal-cover">
+            <InvitationImageField
+              :model-value="modelValue.coverImageUrl"
+              :campaign-id="campaignId"
+              label="金澜封面"
+              recommended="1080 × 1080 px，其他尺寸按原比例展示"
+              :disabled="disabled"
+              compact
+              @update:model-value="customCover"
+            />
+            <p class="tidal-cover-help">
+              换图后完整显示上传的海报，自动隐藏原图上的标识和标题。下方称呼和议程保留。
+              <el-button link type="primary" :disabled="disabled || modelValue.coverImageUrl === TIDAL_COVER" @click="customCover(TIDAL_COVER)">恢复通用封面</el-button>
+            </p>
+          </el-collapse-item>
+        </el-collapse>
         <div class="studio-options">
           <el-button
             :icon="Upload"
@@ -122,7 +139,7 @@
         </div>
         <el-collapse class="studio-advanced">
           <el-collapse-item title="自定义主视觉与精细调整" name="visual">
-            <el-form-item label="主视觉"
+            <el-form-item v-if="modelValue.visualPreset !== 'tidal'" label="主视觉"
               ><InvitationImageField
                 :model-value="modelValue.coverImageUrl"
                 :campaign-id="campaignId"
@@ -393,6 +410,7 @@ import {
   applyInvitationBooklet,
   invitationShare,
   INVITATION_PRESETS,
+  TIDAL_COVER,
   createInvitationLayer,
   type InvitationContent,
 } from "@conference/shared";
@@ -855,13 +873,19 @@ async function insertVariable(name: string) {
   object-fit: cover;
   object-position: 48% bottom;
 }
-.studio-preset-art.studio-tidal .tidal-preview-motto {
+.studio-presets button.active:has(.studio-tidal) { outline-color: #8f7045; }
+.studio-preset-art.studio-tidal .el-icon { background: #8f7045; }
+.studio-preset-art.studio-tidal .tidal-motto {
+  position: absolute;
   top: 10%;
   left: 9%;
   width: 82%;
   height: 32%;
-  object-fit: contain;
-  object-position: center;
+}
+.tidal-cover-help {
+  margin: 12px 0 0;
+  line-height: 1.65;
+  color: #756f63;
 }
 @media (max-width: 640px) {
   .studio-preset-art {

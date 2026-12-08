@@ -3062,6 +3062,10 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   doc.content.guests[0].imageUrl = "/invitation-art/jade-paper.jpg";
   doc.content.guests.push({
     ...doc.content.guests[0], id: "g2", name: "圆桌嘉宾", biography: "嘉宾介绍第二行",
+  }, {
+    ...doc.content.guests[0], id: "g3", name: "第三位嘉宾",
+  }, {
+    ...doc.content.guests[0], id: "g4", name: "第四位嘉宾",
   });
   doc.content.agenda[1].speaker = doc.content.guests[0].name;
   const campaign = await adminFixture(page, ["*"], doc);
@@ -3076,22 +3080,76 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   await page.getByRole("tab", { name: "会议内容", exact: true }).click();
   await page.getByRole("button", { name: /会议议程/ }).first().click();
   await page.getByRole("button", { name: "第1条议程详情" }).click();
+  await page.locator(".agenda-linked .el-radio-button").filter({ hasText: "圆桌讨论" }).click();
+  await expect(page.getByRole("radio", { name: "圆桌讨论" })).toBeChecked();
   await page.locator(".agenda-linked .el-select").click();
   await page.getByRole("option", { name: /圆桌嘉宾/ }).click();
   await page.getByRole("option", { name: /演示嘉宾/ }).click();
+  await page.getByRole("option", { name: /第三位嘉宾/ }).click();
+  await page.getByRole("option", { name: /第四位嘉宾/ }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
   await expect(page.locator(".invite-editor-toolbar")).toContainText("草稿已保存");
   doc.content = normalizeInvitationContent(campaign.draft);
-  expect(doc.content.agenda[0].guestIds).toEqual(["g2", "g1"]);
+  expect(doc.content.agenda[0].guestIds).toEqual(["g2", "g1", "g3", "g4"]);
+  expect(doc.content.agenda[0].roundtable).toBe(true);
   await publicFixture(page, () => doc);
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto(`${origin}/i/${token}`);
   await expect(page.locator(".tidal-landscape")).toHaveJSProperty("complete", true);
   await expect(page.locator(".invitation-agenda__day")).toHaveCount(2);
-  await expect(page.locator("#invitation-agenda .tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾"]);
+  await expect(page.locator("#invitation-agenda .tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾", "第三位嘉宾", "第四位嘉宾"]);
+  await expect(page.locator("#invitation-guests img, #invitation-guests .tidal-group")).toHaveCount(0);
+  await expect(page.locator(".tidal-directory tbody tr")).toHaveCount(4);
+  await page.getByRole("searchbox", { name: "查找嘉宾姓名或机构" }).fill("圆桌");
+  await expect(page.locator(".tidal-directory tbody tr")).toHaveCount(1);
+  await page.locator(".tidal-directory summary").click();
+  await expect(page.locator(".tidal-directory details")).toContainText("嘉宾介绍第二行");
   await expect(page.locator(".tidal-solo")).toContainText("演示嘉宾");
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
+});
+
+test("tidal invitation keeps regular speakers separate and fades each row in both directions", async ({ page }) => {
+  const doc = document();
+  doc.content = applyInvitationPreset(doc.content, "tidal");
+  doc.content.guests.push({ ...doc.content.guests[0], id: "g2", name: "分享嘉宾乙" });
+  doc.content.agenda[0].guestIds = ["g1", "g2"];
+  doc.content.agenda[1].guestIds = ["g1", "g2"];
+  doc.content.agenda[1].roundtable = false;
+  await publicFixture(page, () => doc);
+  await page.goto(`${origin}/i/${token}`);
+  await expect(page.locator(".tidal-group")).toHaveCount(0);
+  const speaker = page.locator(".tidal-solo").first();
+  await expect(page.locator(".tidal-solo")).toHaveCount(4);
+  const center = () => speaker.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await center();
+  await expect(speaker).toHaveCSS("opacity", "1");
+  await speaker.evaluate(el => el.scrollIntoView({ block: "end", behavior: "instant" }));
+  await expect(speaker).toHaveCSS("opacity", "0.08");
+  await center();
+  await expect(speaker).toHaveCSS("opacity", "1");
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  await expect(speaker).toHaveCSS("opacity", "0.08");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(speaker).toHaveCSS("opacity", "1");
+});
+
+test("tidal invitation cover can be replaced and restored without overlaying or losing meeting details", async ({ page }) => {
+  const doc = document();
+  doc.content = applyInvitationPreset(doc.content, "tidal");
+  await adminFixture(page, ["*"], doc);
+  await page.goto(`${origin}/#/invitations`);
+  await page.getByRole("tab", { name: "视觉与分享" }).click();
+  await page.getByText("替换通用封面", { exact: true }).click();
+  await page.getByRole("textbox", { name: "金澜封面" }).fill("/invitation-art/booklet-cover.png");
+  await page.getByRole("button", { name: "预览", exact: true }).click();
+  const pane = page.getByRole("dialog", { name: "邀请函预览" });
+  await expect(pane.locator(".tidal-replacement")).toHaveAttribute("src", "/invitation-art/booklet-cover.png");
+  await expect(pane.locator(".tidal-painting")).toHaveCount(0);
+  await expect(pane.locator(".tidal-invite")).toContainText(doc.content.dateLabel);
+  await pane.getByRole("button", { name: "Close this dialog" }).click();
+  await page.getByRole("button", { name: "恢复通用封面" }).click();
+  await expect(page.getByRole("textbox", { name: "金澜封面" })).toHaveValue("/invitation-art/tidal-gold.webp");
 });
 
 test("content editor applies full visual presets with live preview and save-and-publish", async ({

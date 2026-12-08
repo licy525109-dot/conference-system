@@ -107,6 +107,7 @@
       <template v-else>
         <InvitationExtraModuleEditor
           v-if="active.type === 'guests'"
+          :guest-directory="modelValue.visualPreset === 'tidal'"
           :module="active"
           :page-design="modelValue.design"
           :campaign-id="campaignId"
@@ -135,6 +136,7 @@
           :key="active.id"
           :model-value="modelValue.agenda"
           :guests="modelValue.guests"
+          :tidal="modelValue.visualPreset === 'tidal'"
           :campaign-id="campaignId"
           :disabled="disabled"
           @update:model-value="update({ agenda: $event })"

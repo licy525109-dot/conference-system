@@ -1,17 +1,23 @@
 <template>
-  <div v-if="guests.length < 2 && !directory" class="tidal-solo">
-    <div>
-      <span v-if="solo">{{ status(solo) }}</span>
-      <strong v-if="solo">{{ guestName(solo.name).name }}<em>{{ guestName(solo.name).alias }}</em></strong>
-      <strong v-else>{{ speaker }}</strong>
-      <div v-if="solo" class="tidal-role">{{ presenterRole(solo) }}</div>
+  <div v-if="!roundtable || guests.length < 2" class="tidal-speakers">
+    <div
+      v-for="guest in guests.length ? guests : [null]"
+      :key="guest?.id || 'speaker'"
+      class="tidal-solo"
+    >
+      <div>
+        <span v-if="guest">{{ status(guest) }}</span>
+        <strong v-if="guest">{{ guestName(guest.name).name }}<em>{{ guestName(guest.name).alias }}</em></strong>
+        <strong v-else>{{ speaker }}</strong>
+        <div v-if="guest" class="tidal-role">{{ presenterRole(guest) }}</div>
+      </div>
+      <img
+        v-if="portrait(guest)"
+        :src="url(portrait(guest))"
+        :alt="guest?.name || speaker || '嘉宾头像'"
+        loading="lazy"
+      />
     </div>
-    <img
-      v-if="portrait"
-      :src="url(portrait)"
-      :alt="solo?.name || speaker || '嘉宾头像'"
-      loading="lazy"
-    />
   </div>
   <div v-else class="tidal-groups">
     <div
@@ -24,24 +30,10 @@
       }"
     >
       <div class="tidal-list">
-        <div
-          v-for="guest in group"
-          :key="guest.id"
-          :data-guest-id="directory ? guest.id : undefined"
-          class="tidal-person"
-        >
+        <div v-for="guest in group" :key="guest.id" class="tidal-person">
           <strong>{{ guest.name }}</strong>
           <span>{{ status(guest) }}</span>
-          <div v-if="guest.organization || guest.role" class="tidal-role">
-            {{ presenterRole(guest) }}
-          </div>
-          <details v-if="directory && biography(guest)" class="tidal-bio">
-            <summary>{{ guest.organization || guest.role ? '嘉宾介绍' : presenterRole(guest) }}</summary>
-            <div>{{ biography(guest) }}</div>
-          </details>
-          <div v-else-if="!guest.organization && !guest.role" class="tidal-role">
-            {{ presenterRole(guest) }}
-          </div>
+          <div class="tidal-role">{{ presenterRole(guest) }}</div>
         </div>
       </div>
       <div v-if="group.some(person => person.imageUrl)" class="tidal-photos" aria-hidden="true">
@@ -66,16 +58,17 @@ const props = defineProps<{
   assetOrigin: string;
   speaker?: string;
   image?: string;
-  directory?: boolean;
+  roundtable: boolean;
 }>();
-const solo = computed(() => props.guests[0]);
-const portrait = computed(() => props.image || solo.value?.imageUrl);
+const portrait = (guest: InvitationGuest | null) =>
+  (props.guests.length <= 1 && props.image) || guest?.imageUrl || "";
 const groups = computed(() => {
   const rows: InvitationGuest[][] = [];
   let offset = 0;
   while (offset < props.guests.length) {
+    // Balance longer panels across rows, with up to four speakers per group.
     const left = props.guests.length - offset;
-    const count = left === 7 || left === 8 ? 4 : 6;
+    const count = Math.ceil(left / Math.ceil(left / 4));
     rows.push(props.guests.slice(offset, offset + count));
     offset += count;
   }
@@ -83,14 +76,10 @@ const groups = computed(() => {
 });
 const url = (src: string) => src.startsWith("/uploads/") ? props.assetOrigin + src : src;
 const status = (guest: InvitationGuest) => guest.status === "CONFIRMED" ? "确认出席" : "拟邀";
-function biography(guest: InvitationGuest) {
-  const copy = guest.biography?.trim() || "";
-  return guest.role || guest.organization ? copy : copy.slice(presenterRole(guest).length).trim();
-}
 </script>
 
 <style scoped>
-.tidal-solo,
+.tidal-speakers,
 .tidal-groups {
   grid-column: 1 / -1;
   min-width: 0;
@@ -99,6 +88,7 @@ function biography(guest: InvitationGuest) {
   line-height: 1.48;
   font-size: var(--invite-agenda-meta-size, 12px);
 }
+.tidal-solo + .tidal-solo { margin-top: 28px; }
 .tidal-solo {
   display: flex;
   justify-content: flex-end;
@@ -108,7 +98,7 @@ function biography(guest: InvitationGuest) {
   padding-left: 6%;
   margin-top: 14px;
   border-radius: 0 5px 5px 0;
-  background: linear-gradient(95deg, transparent, #fdf8e2 27%, #fffcf1 72%, #ead9b9);
+  background: linear-gradient(100deg, transparent, #f4ead6 35%, #efdfbd 82%, #e4c897);
   text-align: right;
 }
 .tidal-solo > div {
@@ -126,7 +116,7 @@ function biography(guest: InvitationGuest) {
   white-space: normal;
 }
 .tidal-solo span, .tidal-person > span {
-  color: #795f39;
+  color: #675132;
   font-size: 11px;
 }
 .tidal-solo span { margin-right: 6px; }
@@ -141,7 +131,7 @@ function biography(guest: InvitationGuest) {
   border-radius: 48% 48% 5px 0;
   mask-image: radial-gradient(ellipse 66% 84% at 52% 68%, black 58%, transparent 100%);
 }
-.tidal-role { margin-top: 3px; color: #344b48; text-wrap: pretty; }
+.tidal-role { margin-top: 3px; color: #514636; text-wrap: pretty; }
 .tidal-groups {
   display: grid;
   gap: 18px;
@@ -150,8 +140,9 @@ function biography(guest: InvitationGuest) {
   display: grid;
   grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
   align-items: center;
-  background: linear-gradient(98deg, #fffdf3 16%, #fcf5e3 45%, #fdf8e2b0 58%, #fdf8e208 100%);
-  border-radius: 22px 4px 4px 22px;
+  background: linear-gradient(105deg, #fffdf8 15%, #fbf5e9 47%, #e5cca4 100%);
+  border-radius: 16px 4px 4px 16px;
+  border: 1px solid #e6d6b8;
   padding: clamp(14px, 4cqw, 24px) 7px clamp(14px, 4cqw, 24px) clamp(14px, 4cqw, 24px);
   gap: 10px;
 }
@@ -171,28 +162,6 @@ function biography(guest: InvitationGuest) {
   font-weight: 720;
 }
 .tidal-person > span { display: inline-block; margin-left: 4px; }
-.tidal-bio {
-  margin-top: 3px;
-  color: #344b48;
-  white-space: pre-line;
-}
-.tidal-bio summary {
-  cursor: pointer;
-  list-style: none;
-}
-.tidal-bio summary::-webkit-details-marker { display: none; }
-.tidal-bio summary::after {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin: 0 3px 3px 5px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(45deg);
-}
-.tidal-bio[open] summary::after { transform: rotate(225deg); }
-.tidal-bio[open] > div { padding-top: 5px; }
 .tidal-photos {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -215,7 +184,7 @@ function biography(guest: InvitationGuest) {
   vertical-align: top;
   margin-top: -13px;
   color: #fdf8e2;
-  background: #0a4550;
+  background: #675132;
   border: 1px solid #dac3a8;
   border-radius: 3px;
   font-size: clamp(11px, 2.9cqw, 14px);
