@@ -3300,13 +3300,16 @@ test("tidal invitation shows a borderless light-gold band with a right-hand port
   await expect(card).toHaveCSS("border-top-width", "0px");
   await expect(portrait).toHaveCSS("outline-style", "none");
   await expect(portrait).toHaveCSS("border-right-width", "0px");
-  const position = await portrait.evaluate(img => {
+  const portraitPosition = () => portrait.evaluate(img => {
     const strip = img.parentElement!.getBoundingClientRect();
     const photo = img.getBoundingClientRect();
     return { rise: strip.top - photo.top, bottomGap: Math.abs(strip.bottom - photo.bottom) };
   });
-  expect(position.rise).toBeGreaterThan(0);
+  const position = await portraitPosition();
+  expect(Math.abs(position.rise)).toBeLessThan(1);
   expect(position.bottomGap).toBeLessThan(1);
+  await expect(portrait).toHaveCSS("mask-image", "none");
+  await expect(portrait).toHaveCSS("object-fit", "cover");
   const background = await card.evaluate(el => getComputedStyle(el).backgroundImage);
   expect(background).toMatch(/^linear-gradient\(/);
   expect(background.match(/gradient\(/g)).toHaveLength(1);
@@ -3324,6 +3327,24 @@ test("tidal invitation shows a borderless light-gold band with a right-hand port
   await expect(head.getByText("收起介绍")).toBeVisible();
   await head.press("Space");
   await expect(card.locator(".tidal-bio")).toBeHidden();
+
+  const png = await page.evaluate(() => {
+    const canvas = window.document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext("2d")!;
+    context.fillRect(12, 2, 8, 12);
+    context.fillRect(5, 14, 22, 18);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  guest.imageUrl = "/uploads/transparent-speaker.png";
+  await page.route("**/uploads/transparent-speaker.png", r =>
+    r.fulfill({ contentType: "image/png", body: Buffer.from(png, "base64"), headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  doc.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(portrait).toHaveCSS("object-fit", "contain");
+  await expect(portrait).toHaveCSS("mask-image", "none");
+  expect((await portraitPosition()).rise).toBeGreaterThan(0);
 
   // A failed portrait should give the full width back to the speaker's text.
   await page.route("**/uploads/unavailable-speaker.webp", r => r.fulfill({ status: 404, body: "" }));
