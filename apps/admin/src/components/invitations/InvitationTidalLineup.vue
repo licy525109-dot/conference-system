@@ -10,11 +10,11 @@
         v-for="person in group"
         :key="person.id"
         class="tidal-person"
+        :class="{ 'tidal-text-only': !person.image }"
       >
         <component
           :is="person.more ? 'summary' : 'div'"
           class="tidal-person-head"
-          :class="{ 'tidal-text-only': !person.image }"
           :aria-label="person.more ? person.fullName + '的嘉宾介绍' : undefined"
         >
           <img
@@ -91,6 +91,7 @@ const groups = computed(() => {
 
 <style scoped>
 .tidal-lineup {
+  --lineup-wash: linear-gradient(90deg, var(--tidal-ivory, #fffbf3), #fbf5e8 16%, #f4e8cf 55%, #e9d5ad);
   grid-column: 1 / -1;
   min-width: 0;
   display: grid;
@@ -184,30 +185,48 @@ summary.tidal-person-head:focus-visible {
   --portrait-gold: #70502c;
   --portrait-detail: #574a39;
   --portrait-inset: clamp(15px, 4.4cqw, 26px);
-  border: 1px solid #decba8;
-  border-radius: 5px;
-  background: #f4e8cf linear-gradient(106deg, #fbf5e8, #f4e8cf 58%, #e9d5ad);
+  --portrait-rise: clamp(12px, 3.8cqw, 20px);
+  --portrait-width: clamp(86px, 26cqw, 136px);
+  margin-block-start: var(--portrait-rise);
+  background: var(--lineup-wash);
   color: #352b21;
 }
 .tidal-solo .tidal-person-head {
-  padding: 12px var(--portrait-inset);
-  gap: clamp(14px, 4cqw, 24px);
-  border-radius: inherit;
+  position: relative;
+  min-height: clamp(76px, 22cqw, 106px);
+  padding: 0 calc(var(--portrait-width) + clamp(10px, 2.8cqw, 16px)) 0 var(--portrait-inset);
 }
 .tidal-solo summary:focus-visible { outline-color: var(--portrait-gold); }
 .tidal-solo .tidal-portrait {
-  order: 1;
-  width: clamp(72px, 21cqw, 106px);
-  border-radius: 2px;
-  outline: 1px solid rgb(161 128 78 / 55%);
-  outline-offset: 2px;
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: var(--portrait-width);
+  height: calc(100% + var(--portrait-rise));
+  max-height: clamp(136px, 40cqw, 202px);
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: transparent;
+  --portrait-edge: radial-gradient(ellipse 35% 42% at 50% 41%, #000 64%, transparent 98%),
+                   radial-gradient(ellipse 52% 65% at 50% 101%, #000 68%, transparent 97%);
+  -webkit-mask-image: var(--portrait-edge);
+  mask-image: var(--portrait-edge);
+}
+.tidal-solo .tidal-person-copy {
+  padding-block: 8px;
+  text-align: end;
 }
 .tidal-solo .tidal-byline {
-  flex-direction: column-reverse;
-  align-items: flex-start;
-  gap: 4px;
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 2px 7px;
 }
-.tidal-solo .tidal-text-only { padding-block: 9px; }
+.tidal-solo > .tidal-text-only { margin-block-start: 0; }
+.tidal-solo .tidal-text-only .tidal-person-head {
+  min-height: 44px;
+  padding-inline-end: var(--portrait-inset);
+}
+.tidal-solo .tidal-text-only .tidal-person-copy { text-align: start; }
 .tidal-solo .tidal-text-only .tidal-byline {
   flex-direction: row;
   align-items: baseline;
@@ -235,8 +254,8 @@ summary.tidal-person-head:focus-visible {
 .tidal-solo .tidal-bio {
   color: var(--portrait-detail);
 }
-.tidal-solo .tidal-role { margin-block-start: 5px; }
-.tidal-bio-toggle { margin-block-start: 9px; }
+.tidal-solo .tidal-role { margin-block-start: 3px; }
+.tidal-bio-toggle { margin-block-start: 5px; }
 .tidal-bio-toggle::after {
   content: "";
   width: 5px;
@@ -252,17 +271,18 @@ summary.tidal-person-head:focus-visible {
 .tidal-person[open] .tidal-bio-toggle .when-closed { display: none; }
 .tidal-person[open] .tidal-bio-toggle .when-open { display: inline; }
 .tidal-solo .tidal-bio {
-  border-top: 1px solid rgb(129 101 61 / 28%);
   margin-inline: var(--portrait-inset);
-  padding-block: 12px 15px;
+  padding-block: 7px 14px;
 }
 .tidal-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 16px clamp(12px, 3cqw, 24px);
-  padding-block: 14px 4px;
-  border-top: 1px solid var(--tidal-rule);
+  background: var(--lineup-wash);
+  color: #352b21;
+  --stage-detail: #574a39;
+  padding: 14px clamp(10px, 3cqw, 18px);
 }
 .tidal-group .tidal-portrait {
   width: clamp(42px, 10cqw, 58px);

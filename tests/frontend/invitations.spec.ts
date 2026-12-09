@@ -3258,6 +3258,7 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   await expect(page.locator(".tidal-landscape")).toHaveJSProperty("complete", true);
   await expect(page.locator(".invitation-agenda__day")).toHaveCount(2);
   const panel = page.locator("#invitation-agenda .tidal-group");
+  await expect(panel).toHaveCSS("border-top-width", "0px");
   await expect(panel.locator(".tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾", "第三位嘉宾", "第四位嘉宾"]);
   const panelGuest = panel.getByLabel("圆桌嘉宾的嘉宾介绍");
   await panelGuest.focus();
@@ -3278,7 +3279,7 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
 });
 
-test("tidal invitation shows single speakers on a plain light-gold gradient with a right-hand portrait", async ({ page }) => {
+test("tidal invitation shows a borderless light-gold band with a right-hand portrait", async ({ page }) => {
   const doc = document();
   doc.content = applyInvitationPreset(doc.content, "tidal");
   const guest = doc.content.guests[0];
@@ -3296,6 +3297,16 @@ test("tidal invitation shows single speakers on a plain light-gold gradient with
   const copy = head.locator(".tidal-person-copy");
   const copyRight = await copy.evaluate(el => el.getBoundingClientRect().right);
   expect(await portrait.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThan(copyRight);
+  await expect(card).toHaveCSS("border-top-width", "0px");
+  await expect(portrait).toHaveCSS("outline-style", "none");
+  await expect(portrait).toHaveCSS("border-right-width", "0px");
+  const position = await portrait.evaluate(img => {
+    const strip = img.parentElement!.getBoundingClientRect();
+    const photo = img.getBoundingClientRect();
+    return { rise: strip.top - photo.top, bottomGap: Math.abs(strip.bottom - photo.bottom) };
+  });
+  expect(position.rise).toBeGreaterThan(0);
+  expect(position.bottomGap).toBeLessThan(1);
   const background = await card.evaluate(el => getComputedStyle(el).backgroundImage);
   expect(background).toMatch(/^linear-gradient\(/);
   expect(background.match(/gradient\(/g)).toHaveLength(1);
@@ -3309,6 +3320,7 @@ test("tidal invitation shows single speakers on a plain light-gold gradient with
   await expect(head.getByText("展开介绍")).toBeVisible();
   await head.press("Enter");
   await expect(card.locator(".tidal-bio")).toHaveText(guest.biography);
+  await expect(card.locator(".tidal-bio")).toHaveCSS("border-top-width", "0px");
   await expect(head.getByText("收起介绍")).toBeVisible();
   await head.press("Space");
   await expect(card.locator(".tidal-bio")).toBeHidden();
