@@ -10,7 +10,7 @@
         v-for="person in group"
         :key="person.id"
         class="tidal-person"
-        :class="{ 'tidal-text-only': !person.image }"
+        :class="{ 'tidal-text-only': !person.image, 'tidal-cutout': cutouts.get(person.image) }"
       >
         <component
           :is="person.more ? 'summary' : 'div'"
@@ -24,16 +24,20 @@
             class="tidal-portrait"
             loading="lazy"
             decoding="async"
+            @load="group.length === 1 && checkBackdrop($event, person.image)"
             @error="failedImages.add(person.image)"
           />
           <span class="tidal-person-copy">
             <span class="tidal-byline">
               <strong>{{ person.name }}<em v-if="person.alias">{{ person.alias }}</em></strong>
-              <span v-if="person.status" class="tidal-status">{{ person.status }}</span>
+              <span v-if="group.length > 1 && person.status" class="tidal-status">{{ person.status }}</span>
             </span>
             <span v-if="person.summary" class="tidal-role">{{ person.summary }}</span>
-            <span v-if="person.more && group.length === 1" class="tidal-bio-toggle" aria-hidden="true">
-              <span class="when-closed">展开介绍</span><span class="when-open">收起介绍</span>
+            <span v-if="group.length === 1 && (person.status || person.more)" class="tidal-person-meta">
+              <span v-if="person.status" class="tidal-status">{{ person.status }}</span>
+              <span v-if="person.more" class="tidal-bio-toggle" aria-hidden="true">
+                <span class="when-closed">展开介绍</span><span class="when-open">收起介绍</span>
+              </span>
             </span>
           </span>
           <span v-if="person.more && group.length > 1" class="tidal-disclosure" aria-hidden="true"></span>
@@ -58,6 +62,54 @@ const props = defineProps<{
 }>();
 
 const failedImages = reactive(new Set<string>());
+const cutouts = reactive(new Map<string, boolean>());
+
+async function checkBackdrop(event: Event, src: string) {
+  if (cutouts.has(src)) return;
+  cutouts.set(src, false);
+  let photo = event.currentTarget as HTMLImageElement;
+  try {
+    // The editor can serve media from a separate API origin. Keep the displayed
+    // image independent of pixel access, including for external photo URLs.
+    const url = new URL(photo.currentSrc);
+    if (url.origin !== window.location.origin) {
+      if (url.origin !== props.assetOrigin || !url.pathname.startsWith("/uploads/")) return;
+      photo = new Image();
+      photo.crossOrigin = "anonymous";
+      photo.src = url.href;
+      await photo.decode();
+    }
+    const canvas = document.createElement("canvas");
+    const size = 24;
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(photo, 0, 0, size, size);
+    const { data } = context.getImageData(0, 0, size, size);
+    let clearEdge = 0;
+    let solid = 0;
+    let widest = 0;
+    let occupiedRows = 0;
+    for (let y = 0; y < size; y++) {
+      let rowWidth = 0;
+      for (let x = 0; x < size; x++) {
+        const alpha = data[(y * size + x) * 4 + 3];
+        if (alpha > 230) rowWidth++;
+        if (alpha < 24 && (y < 3 || x < 3 || x >= size - 3)) clearEdge++;
+      }
+      if (rowWidth) {
+        occupiedRows++;
+        widest = Math.max(widest, rowWidth);
+        solid += rowWidth;
+      }
+    }
+    // Rows of equal width indicate a rectangular photo on transparent padding.
+    if (clearEdge >= size * 2 && solid >= size * 2 && solid < widest * occupiedRows * .9)
+      cutouts.set(src, true);
+  } catch {
+    // Pixel reads are optional. The ordinary photo is already displayed.
+  }
+}
 const profiles = computed(() => {
   const guests = props.guests.length ? props.guests : [null];
   return guests.map((guest) => {
@@ -184,17 +236,15 @@ summary.tidal-person-head:focus-visible {
 .tidal-solo > .tidal-person {
   --portrait-gold: #70502c;
   --portrait-detail: #574a39;
-  --portrait-inset: clamp(15px, 4.4cqw, 26px);
-  --portrait-rise: clamp(12px, 3.8cqw, 20px);
-  --portrait-width: clamp(86px, 26cqw, 136px);
-  margin-block-start: var(--portrait-rise);
+  --portrait-inset: clamp(11px, 3.6cqw, 22px);
+  --portrait-width: clamp(76px, 24cqw, 118px);
   background: var(--lineup-wash);
   color: #352b21;
 }
 .tidal-solo .tidal-person-head {
   position: relative;
-  min-height: clamp(76px, 22cqw, 106px);
-  padding: 0 calc(var(--portrait-width) + clamp(10px, 2.8cqw, 16px)) 0 var(--portrait-inset);
+  min-height: var(--portrait-width);
+  padding: 0 calc(var(--portrait-width) + var(--portrait-inset)) 0 var(--portrait-inset);
 }
 .tidal-solo summary:focus-visible { outline-color: var(--portrait-gold); }
 .tidal-solo .tidal-portrait {
@@ -202,40 +252,38 @@ summary.tidal-person-head:focus-visible {
   inset-inline-end: 0;
   bottom: 0;
   width: var(--portrait-width);
-  height: calc(100% + var(--portrait-rise));
-  max-height: clamp(136px, 40cqw, 202px);
+  height: 100%;
+  max-height: clamp(115px, 34cqw, 168px);
   aspect-ratio: auto;
   border-radius: 0;
   background: transparent;
-  --portrait-edge: radial-gradient(ellipse 35% 42% at 50% 41%, #000 64%, transparent 98%),
-                   radial-gradient(ellipse 52% 65% at 50% 101%, #000 68%, transparent 97%);
-  -webkit-mask-image: var(--portrait-edge);
-  mask-image: var(--portrait-edge);
+}
+.tidal-solo .tidal-cutout .tidal-portrait {
+  height: calc(100% + clamp(8px, 2.4cqw, 12px));
+  object-fit: contain;
+  object-position: right bottom;
 }
 .tidal-solo .tidal-person-copy {
-  padding-block: 8px;
-  text-align: end;
+  padding-block: clamp(9px, 2.6cqw, 14px);
+  text-align: start;
 }
-.tidal-solo .tidal-byline {
-  flex-direction: row-reverse;
+.tidal-solo .tidal-person-meta {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 7px;
+  justify-content: space-between;
+  gap: 3px 12px;
+  margin-block-start: 6px;
 }
-.tidal-solo > .tidal-text-only { margin-block-start: 0; }
 .tidal-solo .tidal-text-only .tidal-person-head {
   min-height: 44px;
   padding-inline-end: var(--portrait-inset);
 }
-.tidal-solo .tidal-text-only .tidal-person-copy { text-align: start; }
-.tidal-solo .tidal-text-only .tidal-byline {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 3px 10px;
-}
+.tidal-solo .tidal-text-only .tidal-person-copy { padding-block: 5px; }
+.tidal-solo .tidal-text-only .tidal-person-meta { margin-block-start: 2px; }
 .tidal-solo .tidal-byline strong {
-  font-size: calc(var(--invite-agenda-meta-size, 12px) + 9px);
-  line-height: 1.28;
-  letter-spacing: .04em;
+  font-size: calc(var(--invite-agenda-meta-size, 12px) + 7px);
+  line-height: 1.3;
 }
 .tidal-solo .tidal-byline em {
   color: var(--portrait-detail);
@@ -254,8 +302,11 @@ summary.tidal-person-head:focus-visible {
 .tidal-solo .tidal-bio {
   color: var(--portrait-detail);
 }
-.tidal-solo .tidal-role { margin-block-start: 3px; }
-.tidal-bio-toggle { margin-block-start: 5px; }
+.tidal-solo .tidal-role {
+  margin-block-start: 3px;
+  text-wrap: balance;
+}
+.tidal-solo .tidal-status { color: #6f604b; }
 .tidal-bio-toggle::after {
   content: "";
   width: 5px;
