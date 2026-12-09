@@ -3278,7 +3278,7 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
 });
 
-test("tidal invitation shows single speakers on a plain gradient with a right-hand portrait", async ({ page }) => {
+test("tidal invitation shows single speakers on a plain light-gold gradient with a right-hand portrait", async ({ page }) => {
   const doc = document();
   doc.content = applyInvitationPreset(doc.content, "tidal");
   const guest = doc.content.guests[0];
@@ -3300,6 +3300,10 @@ test("tidal invitation shows single speakers on a plain gradient with a right-ha
   expect(background).toMatch(/^linear-gradient\(/);
   expect(background.match(/gradient\(/g)).toHaveLength(1);
   expect(background).not.toContain("url(");
+  // Allow palette refinements while keeping both ends of the banner light and warm.
+  const stops = Array.from(background.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g), m => m.slice(1).map(Number));
+  expect(stops.length).toBeGreaterThanOrEqual(2);
+  expect(stops.every(([r, g, b]) => r > g && g > b && g >= 195)).toBe(true);
   expect(await head.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   expect(await card.locator(".tidal-status").evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   await expect(head.getByText("展开介绍")).toBeVisible();

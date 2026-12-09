@@ -181,25 +181,26 @@ summary.tidal-person-head:focus-visible {
   white-space: pre-line;
 }
 .tidal-solo > .tidal-person {
-  --portrait-gold: #f1dcb7;
-  --portrait-detail: #eee3d2;
+  --portrait-gold: #70502c;
+  --portrait-detail: #574a39;
   --portrait-inset: clamp(15px, 4.4cqw, 26px);
-  border: 1px solid #53473a;
+  border: 1px solid #decba8;
   border-radius: 5px;
-  background: #352f2b linear-gradient(106deg, #292526, #493c35 58%, #715b4b);
-  color: #fff9ef;
+  background: #f4e8cf linear-gradient(106deg, #fbf5e8, #f4e8cf 58%, #e9d5ad);
+  color: #352b21;
 }
 .tidal-solo .tidal-person-head {
   padding: 12px var(--portrait-inset);
   gap: clamp(14px, 4cqw, 24px);
   border-radius: inherit;
 }
+.tidal-solo summary:focus-visible { outline-color: var(--portrait-gold); }
 .tidal-solo .tidal-portrait {
   order: 1;
   width: clamp(72px, 21cqw, 106px);
   border-radius: 2px;
-  outline: 1px solid rgb(232 206 158 / 65%);
-  outline-offset: 3px;
+  outline: 1px solid rgb(161 128 78 / 55%);
+  outline-offset: 2px;
 }
 .tidal-solo .tidal-byline {
   flex-direction: column-reverse;
@@ -251,7 +252,7 @@ summary.tidal-person-head:focus-visible {
 .tidal-person[open] .tidal-bio-toggle .when-closed { display: none; }
 .tidal-person[open] .tidal-bio-toggle .when-open { display: inline; }
 .tidal-solo .tidal-bio {
-  border-top: 1px solid rgb(229 201 153 / 30%);
+  border-top: 1px solid rgb(129 101 61 / 28%);
   margin-inline: var(--portrait-inset);
   padding-block: 12px 15px;
 }
@@ -276,7 +277,7 @@ summary.tidal-person-head:focus-visible {
 }
 @media (hover: hover) {
   .tidal-group summary.tidal-person-head:hover strong { color: var(--stage-gold); }
-  .tidal-solo summary:hover .tidal-bio-toggle { color: #fff5e4; }
+  .tidal-solo summary:hover .tidal-bio-toggle { color: #50391f; }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .invitation-motion .tidal-disclosure,
