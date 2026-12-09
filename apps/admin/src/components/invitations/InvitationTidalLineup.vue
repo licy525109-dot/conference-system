@@ -10,6 +10,7 @@
         v-for="person in group"
         :key="person.id"
         class="tidal-person"
+        :class="{ 'tidal-text-only': !person.image }"
       >
         <component
           :is="person.more ? 'summary' : 'div'"
@@ -17,7 +18,7 @@
           :aria-label="person.more ? person.fullName + '的嘉宾介绍' : undefined"
         >
           <img
-            v-if="person.image && !failedImages.has(person.image)"
+            v-if="person.image"
             :src="person.image"
             :alt="person.fullName ? '' : '嘉宾头像'"
             class="tidal-portrait"
@@ -31,8 +32,11 @@
               <span v-if="person.status" class="tidal-status">{{ person.status }}</span>
             </span>
             <span v-if="person.summary" class="tidal-role">{{ person.summary }}</span>
+            <span v-if="person.more && group.length === 1" class="tidal-bio-toggle" aria-hidden="true">
+              <span class="when-closed">展开介绍</span><span class="when-open">收起介绍</span>
+            </span>
           </span>
-          <span v-if="person.more" class="tidal-disclosure" aria-hidden="true"></span>
+          <span v-if="person.more && group.length > 1" class="tidal-disclosure" aria-hidden="true"></span>
         </component>
         <div v-if="person.more" class="tidal-bio">{{ person.more }}</div>
       </component>
@@ -59,11 +63,12 @@ const profiles = computed(() => {
   return guests.map((guest) => {
     const fullName = guest?.name || props.speaker || "";
     const src = (guests.length === 1 && props.image) || guest?.imageUrl || "";
+    const image = src.startsWith("/uploads/") ? props.assetOrigin + src : src;
     return {
       id: guest?.id || "speaker",
       fullName,
       ...guestName(fullName),
-      image: src.startsWith("/uploads/") ? props.assetOrigin + src : src,
+      image: failedImages.has(image) ? "" : image,
       status: guest ? (guest.status === "CONFIRMED" ? "确认出席" : "拟邀") : "",
       ...(guest ? presenterProfile(guest) : { summary: "", more: "" }),
     };
@@ -86,6 +91,7 @@ const groups = computed(() => {
 
 <style scoped>
 .tidal-lineup {
+  --lineup-wash: linear-gradient(90deg, var(--tidal-ivory, #fffbf3), #fbf5e8 16%, #f4e8cf 55%, #e9d5ad);
   grid-column: 1 / -1;
   min-width: 0;
   display: grid;
@@ -126,11 +132,6 @@ summary.tidal-person-head:focus-visible {
   object-position: center 25%;
   border-radius: 4px;
   background: var(--tidal-ivory);
-}
-.tidal-solo .tidal-person-head:has(> .tidal-portrait) {
-  display: grid;
-  grid-template-columns: var(--tidal-time-column) minmax(0, 1fr) auto;
-  gap: 10px;
 }
 .tidal-person-copy {
   flex: 1;
@@ -180,16 +181,108 @@ summary.tidal-person-head:focus-visible {
   padding-block: 6px 2px;
   white-space: pre-line;
 }
-.tidal-solo .tidal-person:has(.tidal-portrait) > .tidal-bio {
-  margin-inline-start: calc(var(--tidal-time-column) + 10px);
+.tidal-solo > .tidal-person {
+  --portrait-gold: #70502c;
+  --portrait-detail: #574a39;
+  --portrait-inset: clamp(15px, 4.4cqw, 26px);
+  --portrait-rise: clamp(12px, 3.8cqw, 20px);
+  --portrait-width: clamp(86px, 26cqw, 136px);
+  margin-block-start: var(--portrait-rise);
+  background: var(--lineup-wash);
+  color: #352b21;
+}
+.tidal-solo .tidal-person-head {
+  position: relative;
+  min-height: clamp(76px, 22cqw, 106px);
+  padding: 0 calc(var(--portrait-width) + clamp(10px, 2.8cqw, 16px)) 0 var(--portrait-inset);
+}
+.tidal-solo summary:focus-visible { outline-color: var(--portrait-gold); }
+.tidal-solo .tidal-portrait {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: var(--portrait-width);
+  height: calc(100% + var(--portrait-rise));
+  max-height: clamp(136px, 40cqw, 202px);
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: transparent;
+  --portrait-edge: radial-gradient(ellipse 35% 42% at 50% 41%, #000 64%, transparent 98%),
+                   radial-gradient(ellipse 52% 65% at 50% 101%, #000 68%, transparent 97%);
+  -webkit-mask-image: var(--portrait-edge);
+  mask-image: var(--portrait-edge);
+}
+.tidal-solo .tidal-person-copy {
+  padding-block: 8px;
+  text-align: end;
+}
+.tidal-solo .tidal-byline {
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 2px 7px;
+}
+.tidal-solo > .tidal-text-only { margin-block-start: 0; }
+.tidal-solo .tidal-text-only .tidal-person-head {
+  min-height: 44px;
+  padding-inline-end: var(--portrait-inset);
+}
+.tidal-solo .tidal-text-only .tidal-person-copy { text-align: start; }
+.tidal-solo .tidal-text-only .tidal-byline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+.tidal-solo .tidal-byline strong {
+  font-size: calc(var(--invite-agenda-meta-size, 12px) + 9px);
+  line-height: 1.28;
+  letter-spacing: .04em;
+}
+.tidal-solo .tidal-byline em {
+  color: var(--portrait-detail);
+  font-size: .70em;
+  letter-spacing: normal;
+}
+.tidal-solo .tidal-status,
+.tidal-bio-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--portrait-gold);
+  font: 500 11px / 1.4 var(--invite-global-font);
+}
+.tidal-solo .tidal-role,
+.tidal-solo .tidal-bio {
+  color: var(--portrait-detail);
+}
+.tidal-solo .tidal-role { margin-block-start: 3px; }
+.tidal-bio-toggle { margin-block-start: 5px; }
+.tidal-bio-toggle::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.tidal-person[open] .tidal-bio-toggle::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.tidal-bio-toggle .when-open,
+.tidal-person[open] .tidal-bio-toggle .when-closed { display: none; }
+.tidal-person[open] .tidal-bio-toggle .when-open { display: inline; }
+.tidal-solo .tidal-bio {
+  margin-inline: var(--portrait-inset);
+  padding-block: 7px 14px;
 }
 .tidal-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 16px clamp(12px, 3cqw, 24px);
-  padding-block: 14px 4px;
-  border-top: 1px solid var(--tidal-rule);
+  background: var(--lineup-wash);
+  color: #352b21;
+  --stage-detail: #574a39;
+  padding: 14px clamp(10px, 3cqw, 18px);
 }
 .tidal-group .tidal-portrait {
   width: clamp(42px, 10cqw, 58px);
@@ -203,10 +296,12 @@ summary.tidal-person-head:focus-visible {
   .tidal-group .tidal-portrait { grid-column: 1 / -1; }
 }
 @media (hover: hover) {
-  summary.tidal-person-head:hover strong { color: var(--stage-gold); }
+  .tidal-group summary.tidal-person-head:hover strong { color: var(--stage-gold); }
+  .tidal-solo summary:hover .tidal-bio-toggle { color: #50391f; }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .invitation-motion .tidal-disclosure {
+  .invitation-motion .tidal-disclosure,
+  .invitation-motion .tidal-bio-toggle::after {
     transition: transform 180ms ease-out;
   }
   .invitation-motion .tidal-person[open] > .tidal-bio {

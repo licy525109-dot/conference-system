@@ -3258,6 +3258,7 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   await expect(page.locator(".tidal-landscape")).toHaveJSProperty("complete", true);
   await expect(page.locator(".invitation-agenda__day")).toHaveCount(2);
   const panel = page.locator("#invitation-agenda .tidal-group");
+  await expect(panel).toHaveCSS("border-top-width", "0px");
   await expect(panel.locator(".tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾", "第三位嘉宾", "第四位嘉宾"]);
   const panelGuest = panel.getByLabel("圆桌嘉宾的嘉宾介绍");
   await panelGuest.focus();
@@ -3275,6 +3276,63 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   await page.locator(".tidal-directory summary").click();
   await expect(page.locator(".tidal-directory details")).toContainText("嘉宾介绍第二行");
   await expect(page.locator(".tidal-solo")).toContainText("演示嘉宾");
+  expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
+});
+
+test("tidal invitation shows a borderless light-gold band with a right-hand portrait", async ({ page }) => {
+  const doc = document();
+  doc.content = applyInvitationPreset(doc.content, "tidal");
+  const guest = doc.content.guests[0];
+  guest.imageUrl = "/invitation-art/booklet-cover.png";
+  guest.biography = "来自多所学校的一线实践经验。\n负责跨地区课程开发与教师培训。";
+  doc.content.agenda[0].guestIds = [guest.id];
+  await publicFixture(page, () => doc);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`${origin}/i/${token}`);
+  const card = page.locator(".tidal-solo .tidal-person").first();
+  const head = card.locator("summary");
+  const portrait = head.locator("img");
+  await head.scrollIntoViewIfNeeded();
+  await expect.poll(() => portrait.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const copy = head.locator(".tidal-person-copy");
+  const copyRight = await copy.evaluate(el => el.getBoundingClientRect().right);
+  expect(await portrait.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThan(copyRight);
+  await expect(card).toHaveCSS("border-top-width", "0px");
+  await expect(portrait).toHaveCSS("outline-style", "none");
+  await expect(portrait).toHaveCSS("border-right-width", "0px");
+  const position = await portrait.evaluate(img => {
+    const strip = img.parentElement!.getBoundingClientRect();
+    const photo = img.getBoundingClientRect();
+    return { rise: strip.top - photo.top, bottomGap: Math.abs(strip.bottom - photo.bottom) };
+  });
+  expect(position.rise).toBeGreaterThan(0);
+  expect(position.bottomGap).toBeLessThan(1);
+  const background = await card.evaluate(el => getComputedStyle(el).backgroundImage);
+  expect(background).toMatch(/^linear-gradient\(/);
+  expect(background.match(/gradient\(/g)).toHaveLength(1);
+  expect(background).not.toContain("url(");
+  // Allow palette refinements while keeping both ends of the banner light and warm.
+  const stops = Array.from(background.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g), m => m.slice(1).map(Number));
+  expect(stops.length).toBeGreaterThanOrEqual(2);
+  expect(stops.every(([r, g, b]) => r > g && g > b && g >= 195)).toBe(true);
+  expect(await head.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  expect(await card.locator(".tidal-status").evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  await expect(head.getByText("展开介绍")).toBeVisible();
+  await head.press("Enter");
+  await expect(card.locator(".tidal-bio")).toHaveText(guest.biography);
+  await expect(card.locator(".tidal-bio")).toHaveCSS("border-top-width", "0px");
+  await expect(head.getByText("收起介绍")).toBeVisible();
+  await head.press("Space");
+  await expect(card.locator(".tidal-bio")).toBeHidden();
+
+  // A failed portrait should give the full width back to the speaker's text.
+  await page.route("**/uploads/unavailable-speaker.webp", r => r.fulfill({ status: 404, body: "" }));
+  guest.imageUrl = "/uploads/unavailable-speaker.webp";
+  doc.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(portrait).toHaveCount(0);
+  expect(await copy.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(215);
+  await expect(card).toContainText(guest.name);
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
 });
 
