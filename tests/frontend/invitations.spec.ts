@@ -3278,6 +3278,43 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
 });
 
+test("tidal invitation shows single speakers on an illustrated banner with a right-hand portrait", async ({ page }) => {
+  const doc = document();
+  doc.content = applyInvitationPreset(doc.content, "tidal");
+  const guest = doc.content.guests[0];
+  guest.imageUrl = "/invitation-art/booklet-cover.png";
+  guest.biography = "来自多所学校的一线实践经验。\n负责跨地区课程开发与教师培训。";
+  doc.content.agenda[0].guestIds = [guest.id];
+  await publicFixture(page, () => doc);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`${origin}/i/${token}`);
+  const card = page.locator(".tidal-solo .tidal-person").first();
+  const head = card.locator("summary");
+  const portrait = head.locator("img");
+  await head.scrollIntoViewIfNeeded();
+  await expect.poll(() => portrait.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const copy = head.locator(".tidal-person-copy");
+  const copyRight = await copy.evaluate(el => el.getBoundingClientRect().right);
+  expect(await portrait.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThan(copyRight);
+  expect(await head.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toContain("url(");
+  await expect(head.getByText("展开介绍")).toBeVisible();
+  await head.press("Enter");
+  await expect(card.locator(".tidal-bio")).toHaveText(guest.biography);
+  await expect(head.getByText("收起介绍")).toBeVisible();
+  await head.press("Space");
+  await expect(card.locator(".tidal-bio")).toBeHidden();
+
+  // A failed portrait should give the full width back to the speaker's text.
+  await page.route("**/uploads/unavailable-speaker.webp", r => r.fulfill({ status: 404, body: "" }));
+  guest.imageUrl = "/uploads/unavailable-speaker.webp";
+  doc.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(portrait).toHaveCount(0);
+  expect(await copy.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(215);
+  await expect(card).toContainText(guest.name);
+  expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
+});
+
 test("tidal invitation keeps regular speakers separate and fades each row in both directions", async ({ page }) => {
   const doc = document();
   doc.content = applyInvitationPreset(doc.content, "tidal");

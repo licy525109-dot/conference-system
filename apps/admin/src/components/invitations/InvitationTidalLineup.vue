@@ -14,10 +14,11 @@
         <component
           :is="person.more ? 'summary' : 'div'"
           class="tidal-person-head"
+          :class="{ 'tidal-text-only': !person.image }"
           :aria-label="person.more ? person.fullName + '的嘉宾介绍' : undefined"
         >
           <img
-            v-if="person.image && !failedImages.has(person.image)"
+            v-if="person.image"
             :src="person.image"
             :alt="person.fullName ? '' : '嘉宾头像'"
             class="tidal-portrait"
@@ -31,8 +32,11 @@
               <span v-if="person.status" class="tidal-status">{{ person.status }}</span>
             </span>
             <span v-if="person.summary" class="tidal-role">{{ person.summary }}</span>
+            <span v-if="person.more && group.length === 1" class="tidal-bio-toggle" aria-hidden="true">
+              <span class="when-closed">展开介绍</span><span class="when-open">收起介绍</span>
+            </span>
           </span>
-          <span v-if="person.more" class="tidal-disclosure" aria-hidden="true"></span>
+          <span v-if="person.more && group.length > 1" class="tidal-disclosure" aria-hidden="true"></span>
         </component>
         <div v-if="person.more" class="tidal-bio">{{ person.more }}</div>
       </component>
@@ -59,11 +63,12 @@ const profiles = computed(() => {
   return guests.map((guest) => {
     const fullName = guest?.name || props.speaker || "";
     const src = (guests.length === 1 && props.image) || guest?.imageUrl || "";
+    const image = src.startsWith("/uploads/") ? props.assetOrigin + src : src;
     return {
       id: guest?.id || "speaker",
       fullName,
       ...guestName(fullName),
-      image: src.startsWith("/uploads/") ? props.assetOrigin + src : src,
+      image: failedImages.has(image) ? "" : image,
       status: guest ? (guest.status === "CONFIRMED" ? "确认出席" : "拟邀") : "",
       ...(guest ? presenterProfile(guest) : { summary: "", more: "" }),
     };
@@ -127,11 +132,6 @@ summary.tidal-person-head:focus-visible {
   border-radius: 4px;
   background: var(--tidal-ivory);
 }
-.tidal-solo .tidal-person-head:has(> .tidal-portrait) {
-  display: grid;
-  grid-template-columns: var(--tidal-time-column) minmax(0, 1fr) auto;
-  gap: 10px;
-}
 .tidal-person-copy {
   flex: 1;
 }
@@ -180,8 +180,103 @@ summary.tidal-person-head:focus-visible {
   padding-block: 6px 2px;
   white-space: pre-line;
 }
-.tidal-solo .tidal-person:has(.tidal-portrait) > .tidal-bio {
-  margin-inline-start: calc(var(--tidal-time-column) + 10px);
+.tidal-solo > .tidal-person {
+  --portrait-gold: #e5c999;
+  --portrait-detail: #eee3d2;
+  --portrait-inset: clamp(15px, 4.4cqw, 26px);
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #53473a;
+  border-radius: 5px;
+  background: #29231f;
+  color: #fff9ef;
+}
+/* Keep the cover painting on the heading when a long biography is expanded. */
+.tidal-solo .tidal-person-head {
+  position: relative;
+  isolation: isolate;
+  padding: 12px var(--portrait-inset);
+  gap: clamp(14px, 4cqw, 24px);
+  border-radius: inherit;
+}
+.tidal-solo .tidal-person-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(96deg, #24201e 1%, rgb(37 31 28 / 96%) 26%, rgb(49 39 31 / 84%) 55%, rgb(57 43 29 / 48%) 80%, rgb(42 33 26 / 64%)),
+              url("/invitation-art/tidal-gold.webp") center 78% / cover no-repeat;
+}
+.tidal-solo .tidal-portrait {
+  order: 1;
+  width: clamp(72px, 21cqw, 106px);
+  border-radius: 2px;
+  outline: 1px solid rgb(232 206 158 / 65%);
+  outline-offset: 3px;
+}
+.tidal-solo .tidal-byline {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 4px;
+}
+.tidal-solo .tidal-text-only { padding-block: 9px; }
+.tidal-solo .tidal-text-only::before { opacity: .6; }
+.tidal-solo .tidal-text-only .tidal-byline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+.tidal-solo .tidal-byline strong {
+  font-size: calc(var(--invite-agenda-meta-size, 12px) + 9px);
+  line-height: 1.28;
+  letter-spacing: .04em;
+}
+.tidal-solo .tidal-byline em {
+  color: var(--portrait-detail);
+  font-size: .70em;
+  letter-spacing: normal;
+}
+.tidal-solo .tidal-status,
+.tidal-bio-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--portrait-gold);
+  font: 500 11px / 1.4 var(--invite-global-font);
+}
+.tidal-solo .tidal-status::before {
+  content: "";
+  width: 23px;
+  height: 6px;
+  background: var(--portrait-gold);
+  -webkit-mask: url("/invitation-art/guanchao-waves.svg") center / contain no-repeat;
+  mask: url("/invitation-art/guanchao-waves.svg") center / contain no-repeat;
+}
+.tidal-solo .tidal-role,
+.tidal-solo .tidal-bio {
+  color: var(--portrait-detail);
+}
+.tidal-solo .tidal-role { margin-block-start: 5px; }
+.tidal-bio-toggle { margin-block-start: 9px; }
+.tidal-bio-toggle::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.tidal-person[open] .tidal-bio-toggle::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.tidal-bio-toggle .when-open,
+.tidal-person[open] .tidal-bio-toggle .when-closed { display: none; }
+.tidal-person[open] .tidal-bio-toggle .when-open { display: inline; }
+.tidal-solo .tidal-bio {
+  border-top: 1px solid rgb(229 201 153 / 30%);
+  margin-inline: var(--portrait-inset);
+  padding-block: 12px 15px;
 }
 .tidal-group {
   display: grid;
@@ -203,10 +298,12 @@ summary.tidal-person-head:focus-visible {
   .tidal-group .tidal-portrait { grid-column: 1 / -1; }
 }
 @media (hover: hover) {
-  summary.tidal-person-head:hover strong { color: var(--stage-gold); }
+  .tidal-group summary.tidal-person-head:hover strong { color: var(--stage-gold); }
+  .tidal-solo summary:hover .tidal-bio-toggle { color: #fff5e4; }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .invitation-motion .tidal-disclosure {
+  .invitation-motion .tidal-disclosure,
+  .invitation-motion .tidal-bio-toggle::after {
     transition: transform 180ms ease-out;
   }
   .invitation-motion .tidal-person[open] > .tidal-bio {
