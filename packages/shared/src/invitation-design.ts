@@ -141,6 +141,8 @@ export interface InvitationModuleSettings {
   agendaPadding: number;
   agendaLayout: "auto" | "tabs" | "continuous";
   textPresentation: "auto" | "prose" | "keywords";
+  rosterDensity: "standard" | "compact" | "dense";
+  rosterPagination: "paged" | "all";
   inviteeNote: string;
   note: string;
   showNote: boolean;
@@ -287,6 +289,11 @@ export function normalizeInvitationModuleSettings(
       s.textPresentation === "prose" || s.textPresentation === "keywords"
         ? s.textPresentation
         : "auto",
+    rosterDensity:
+      s.rosterDensity === "compact" || s.rosterDensity === "dense"
+        ? s.rosterDensity
+        : "standard",
+    rosterPagination: s.rosterPagination === "all" ? "all" : "paged",
     inviteeNote:
       typeof s.inviteeNote === "string"
         ? str(s.inviteeNote, 2000)

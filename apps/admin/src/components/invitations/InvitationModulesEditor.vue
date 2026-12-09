@@ -155,13 +155,11 @@
           v-else-if="active.type === 'invitees'"
           :model-value="modelValue.invitees"
           :sort="modelValue.inviteeSort"
-          :note="active.settings?.inviteeNote"
+          :settings="active.settings"
           :disabled="disabled"
           @update:model-value="update({ invitees: $event })"
           @update:sort="update({ inviteeSort: $event })"
-          @update:note="
-            patch({ settings: { ...active.settings!, inviteeNote: $event } })
-          "
+          @update:settings="patch({ settings: $event })"
         />
         <InvitationVenueEditor
           v-else-if="active.type === 'venue'"

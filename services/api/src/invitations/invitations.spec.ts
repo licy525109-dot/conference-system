@@ -438,6 +438,8 @@ test("previous links read a shared published revision, never draft or private op
   ];
   const roster = createInvitationModule("invitees", "roster");
   roster.settings!.inviteeNote = "最新拟邀名单说明\n名单持续更新";
+  roster.settings!.rosterDensity = "dense";
+  roster.settings!.rosterPagination = "all";
   campaign.publishedJson.modules = [venue, org, contacts, roster];
   campaign.publishedRevision = 2;
   for (const link of [token, "b".repeat(43)]) {
@@ -464,6 +466,8 @@ test("previous links read a shared published revision, never draft or private op
       response.data.content.modules[3].settings!.inviteeNote,
       roster.settings!.inviteeNote,
     );
+    assert.equal(response.data.content.modules[3].settings!.rosterDensity, "dense");
+    assert.equal(response.data.content.modules[3].settings!.rosterPagination, "all");
   }
   campaign.conference.status = "ARCHIVED";
   await assert.rejects(service.publicInvitation(token), /暂不可用/);

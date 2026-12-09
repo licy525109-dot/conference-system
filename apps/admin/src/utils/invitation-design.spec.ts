@@ -73,6 +73,9 @@ test("tidal preset round-trips existing facts, selected speakers and unique lega
 });
 
 test("roster notes default only for missing or invalid settings and preserve explicit clearing", () => {
+  const legacy = normalizeInvitationModuleSettings({ rosterDensity: "invalid", rosterPagination: false });
+  assert.equal(legacy.rosterDensity, "standard");
+  assert.equal(legacy.rosterPagination, "paged");
   for (const value of [null, {}, { inviteeNote: null }, { inviteeNote: 123 }])
     assert.equal(
       normalizeInvitationModuleSettings(value).inviteeNote,

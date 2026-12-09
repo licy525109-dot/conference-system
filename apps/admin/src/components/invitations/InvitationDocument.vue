@@ -195,7 +195,7 @@
               <span class="invitation-highlight__index">{{
                 String(index + 1).padStart(2, "0")
               }}</span>
-              <div class="agenda-summary">
+              <div>
                 <h3>{{ item.title }}</h3>
                 <p>{{ item.description }}</p>
               </div>
@@ -246,7 +246,7 @@
             </h3>
             <div :data-agenda-id="item.id" class="invitation-agenda__row">
               <time>{{ item.time }}</time>
-              <div>
+              <div class="agenda-summary">
                 <h3>{{ item.title }}</h3>
                 <div
                   v-if="!isTidal && (item.speaker || item.imageUrl || item.presenters.length)"
@@ -385,7 +385,11 @@
             <Aim />查看我的位置
           </button>
         </div>
-        <table v-if="content.invitees.length" class="invitation-roster">
+        <table
+          v-if="content.invitees.length"
+          class="invitation-roster"
+          :data-density="module.settings?.rosterDensity"
+        >
           <caption class="invitation-sr-only">
             公开拟邀嘉宾名单
           </caption>
@@ -669,7 +673,7 @@ import InvitationExtraModule from "./InvitationExtraModule.vue";
 import InvitationKeywords from "./InvitationKeywords.vue";
 import InvitationTidalCover from "./InvitationTidalCover.vue";
 import InvitationTidalLineup from "./InvitationTidalLineup.vue";
-import { agendaPresenters, guestName, presenterRole } from "../../utils/invitation-presenters";
+import { agendaPresenters, guestName, presenterProfile } from "../../utils/invitation-presenters";
 import { scrollContainer, useInvitationChapterNavigation } from "./useInvitationChapterNavigation";
 import { useInvitationFont } from "../../utils/invitation-font";
 import { API_BASE_URL } from "../../config";
@@ -767,12 +771,14 @@ const directory = computed(() => {
   return content.value.guests.flatMap((guest, index) => {
     const bio = guest.biography?.trim() || "";
     if (![guest.name, guest.organization, guest.role, bio].join(" ").toLowerCase().includes(query)) return [];
-    const summary = presenterRole(guest);
-    const more = guest.organization || guest.role ? bio : bio.slice(summary.length).trim();
-    return [{ guest, index, summary, more }];
+    return [{ guest, index, ...presenterProfile(guest) }];
   });
 });
 const rosterPage = ref(1);
+const rosterPageSize = 20;
+const pagedRoster = computed(() =>
+  modules.value.find((module) => module.type === "invitees")?.settings?.rosterPagination !== "all",
+);
 const documentElement = ref<HTMLElement>();
 const chapterNav = ref<HTMLElement>();
 const { currentChapter, jumpToChapter } = useInvitationChapterNavigation(
@@ -847,14 +853,15 @@ const filteredInvitees = computed(() =>
       .includes(keyword.value.trim().toLowerCase()),
   ),
 );
-const visibleInvitees = computed(() =>
-  filteredInvitees.value.slice(
-    (rosterPage.value - 1) * 20,
-    rosterPage.value * 20,
-  ),
+const visibleInvitees = computed(() => pagedRoster.value
+  ? filteredInvitees.value.slice(
+      (rosterPage.value - 1) * rosterPageSize, rosterPage.value * rosterPageSize,
+    )
+  : filteredInvitees.value,
 );
-const rosterPages = computed(() =>
-  Math.max(1, Math.ceil(filteredInvitees.value.length / 20)),
+const rosterPages = computed(() => pagedRoster.value
+  ? Math.max(1, Math.ceil(filteredInvitees.value.length / rosterPageSize))
+  : 1,
 );
 watch(keyword, () => {
   rosterPage.value = 1;
@@ -870,10 +877,9 @@ async function locateRecipient() {
 async function locateRoster(id: string) {
   keyword.value = "";
   await nextTick();
-  rosterPage.value =
-    Math.floor(
-      sortedInvitees.value.findIndex((person) => person.id === id) / 20,
-    ) + 1;
+  const index = sortedInvitees.value.findIndex((person) => person.id === id);
+  if (index < 0) return;
+  rosterPage.value = pagedRoster.value ? Math.floor(index / rosterPageSize) + 1 : 1;
   await nextTick();
   const row = Array.from(
     documentElement.value?.querySelectorAll<HTMLElement>("[data-roster-id]") ||
@@ -2119,6 +2125,20 @@ const themeStyle = computed(() => ({
   font-size: 14px;
   line-height: 1.65;
 }
+.invitation-roster[data-density="compact"] {
+  --roster-cell-padding: 7px 5px;
+  line-height: 1.5;
+}
+.invitation-roster[data-density="dense"] {
+  --roster-cell-padding: 3px 4px;
+  line-height: 1.4;
+}
+.invitation-roster:is([data-density="compact"], [data-density="dense"]) .roster-name {
+  width: clamp(60px, 17cqw, 90px);
+}
+.invitation-roster:is([data-density="compact"], [data-density="dense"]) .roster-number {
+  width: clamp(34px, 8cqw, 46px);
+}
 .invitation-roster .roster-number {
   width: 50px;
 }
@@ -2130,7 +2150,7 @@ const themeStyle = computed(() => ({
 }
 .invitation-roster th,
 .invitation-roster td {
-  padding: 16px 10px;
+  padding: var(--roster-cell-padding, 16px 10px);
   border-bottom: 1px solid #e2e6e2;
   overflow-wrap: anywhere;
   vertical-align: top;
@@ -2225,7 +2245,7 @@ const themeStyle = computed(() => ({
   }
   .invitation-roster th,
   .invitation-roster td {
-    padding: 14px 6px;
+    padding: var(--roster-cell-padding, 14px 6px);
     font-size: 12px;
   }
   .invitation-roster thead th {
