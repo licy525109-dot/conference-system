@@ -37,7 +37,13 @@ export function agendaPresenters(
   return people;
 }
 
-export function presenterRole(guest: InvitationGuest) {
-  return [guest.organization, guest.role].filter(Boolean).join(" · ") ||
-    guest.biography?.trim().split("\n")[0] || "";
+export function presenterProfile(guest: InvitationGuest) {
+  const bio = guest.biography?.trim() || "";
+  const role = [guest.organization, guest.role].filter(Boolean).join(" · ");
+  if (role) return { summary: role, more: bio === role ? "" : bio };
+  const firstLine = bio.split("\n", 1)[0].trim();
+  const letters = Array.from(firstLine);
+  if (letters.length > 64)
+    return { summary: letters.slice(0, 48).join("") + "…", more: bio };
+  return { summary: firstLine, more: bio.slice(firstLine.length).trim() };
 }

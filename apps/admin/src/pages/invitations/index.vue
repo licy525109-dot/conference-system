@@ -300,9 +300,9 @@
               v-else-if="tab === 'roster'"
               v-model="draft.invitees"
               v-model:sort="draft.inviteeSort"
-              :note="rosterModule?.settings?.inviteeNote"
+              :settings="rosterModule?.settings"
               :disabled="!can('content') || saving || publishing"
-              @update:note="updateRosterNote"
+              @update:settings="updateRosterSettings"
             />
             <InvitationDesignStudio
               v-else-if="tab === 'design'"
@@ -603,7 +603,7 @@ import {
 import {
   createInvitationContent,
   normalizeInvitationContent,
-  normalizeInvitationModuleSettings,
+  type InvitationModuleSettings,
   normalizeInvitationRegistration,
   invitationRegistrationUrl,
   invitationNameKey,
@@ -649,7 +649,7 @@ const draft = ref<InvitationContent>(createInvitationContent());
 const rosterModule = computed(() =>
   draft.value.modules.find((module) => module.type === "invitees"),
 );
-function updateRosterNote(value: string) {
+function updateRosterSettings(value: InvitationModuleSettings) {
   if (
     !can("content") ||
     saving.value ||
@@ -657,10 +657,7 @@ function updateRosterNote(value: string) {
     !rosterModule.value
   )
     return;
-  rosterModule.value.settings = {
-    ...normalizeInvitationModuleSettings(rosterModule.value.settings),
-    inviteeNote: value,
-  };
+  rosterModule.value.settings = value;
 }
 const savedDraft = ref("");
 const dirty = computed(() =>

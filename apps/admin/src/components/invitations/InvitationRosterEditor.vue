@@ -21,20 +21,45 @@
         >
       </div>
     </header>
+    <div v-if="settings" class="roster-display">
+      <el-form-item label="名单行距">
+        <el-radio-group
+          :model-value="settings.rosterDensity"
+          aria-label="名单行距"
+          :disabled="disabled"
+          @update:model-value="setDisplay({ rosterDensity: $event })"
+        >
+          <el-radio-button value="standard">标准</el-radio-button>
+          <el-radio-button value="compact">紧凑</el-radio-button>
+          <el-radio-button value="dense">更紧凑</el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="名单展示">
+        <el-radio-group
+          :model-value="settings.rosterPagination"
+          aria-label="名单展示"
+          :disabled="disabled"
+          @update:model-value="setDisplay({ rosterPagination: $event })"
+        >
+          <el-radio-button value="paged">分页展示</el-radio-button>
+          <el-radio-button value="all">全部展示</el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+    </div>
     <el-form-item
-      v-if="note !== undefined"
+      v-if="settings"
       label="名单提示"
       class="roster-note-field"
     >
       <el-input
-        :model-value="note"
+        :model-value="settings.inviteeNote"
         type="textarea"
         :autosize="{ minRows: 2, maxRows: 5 }"
         maxlength="2000"
         show-word-limit
         aria-label="拟邀名单提示文案"
         :disabled="disabled"
-        @update:model-value="!disabled && $emit('update:note', $event)"
+        @update:model-value="setDisplay({ inviteeNote: $event })"
       />
     </el-form-item>
     <div v-if="modelValue.length" class="roster-order">
@@ -275,7 +300,9 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import {
   sortInvitationInvitees,
   normalizeInvitationRosterSort,
+  normalizeInvitationModuleSettings,
   type InvitationInvitee,
+  type InvitationModuleSettings,
   type InvitationRosterSort,
 } from "@conference/shared";
 import {
@@ -288,13 +315,17 @@ const props = defineProps<{
   modelValue: InvitationInvitee[];
   disabled?: boolean;
   sort?: InvitationRosterSort;
-  note?: string;
+  settings?: InvitationModuleSettings;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: InvitationInvitee[]];
   "update:sort": [value: InvitationRosterSort];
-  "update:note": [value: string];
+  "update:settings": [value: InvitationModuleSettings];
 }>();
+function setDisplay(patch: Partial<Record<"rosterDensity" | "rosterPagination" | "inviteeNote", unknown>>) {
+  if (props.settings && !props.disabled)
+    emit("update:settings", normalizeInvitationModuleSettings({ ...props.settings, ...patch }));
+}
 const sortRule = computed(() => normalizeInvitationRosterSort(props.sort));
 const orderedRows = computed(() =>
   sortInvitationInvitees(props.modelValue, sortRule.value),
@@ -533,6 +564,15 @@ onBeforeUnmount(() => {
 });
 </script>
 <style scoped>
+.roster-display {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+  margin-block: 16px;
+}
+.roster-display .el-form-item {
+  margin: 0;
+}
 .roster-note-field {
   margin-top: 18px;
 }

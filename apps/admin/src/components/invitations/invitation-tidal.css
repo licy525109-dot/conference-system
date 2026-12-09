@@ -93,7 +93,8 @@
   margin-top: 18px;
 }
 .invitation-document.invitation-preset--tidal .invitation-agenda__row {
-  grid-template-columns: minmax(0, min(29%, 5em)) minmax(0, 1fr);
+  --tidal-time-column: min(29%, 80px);
+  grid-template-columns: minmax(0, var(--tidal-time-column)) minmax(0, 1fr);
   padding-block: var(--invite-agenda-padding);
   gap: 10px;
   border: 0;
@@ -211,6 +212,12 @@
 .tidal-directory details[open] summary::after { transform: rotate(225deg); }
 
 @media screen and (prefers-reduced-motion: no-preference) {
+  .invitation-preset--tidal.invitation-motion .tidal-person {
+    transition: transform min(420ms, var(--invite-duration)) cubic-bezier(.18,.78,.25,1);
+  }
+  .invitation-preset--tidal.invitation-motion .tidal-edge:not(:focus-within) > .tidal-person {
+    transform: translateY(5px);
+  }
   .invitation-preset--tidal.invitation-motion :is(.tidal-solo, .tidal-group, [data-guest-id]),
   .invitation-preset--tidal.invitation-motion .invitation-agenda__row > :is(time, .agenda-summary) {
     transition: opacity var(--invite-duration) cubic-bezier(.22,.75,.25,1);

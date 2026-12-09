@@ -194,6 +194,69 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("public roster density and paging sync across editors, publication and recipient lookup", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const doc = document();
+  doc.recipient.name = "演示嘉宾45";
+  const campaign = await adminFixture(page, ["*"], doc);
+  await publicFixture(page, () => ({ ...doc, content: campaign.published }));
+  await page.goto(`${origin}/#/invitations`);
+  const rosterTab = page.getByRole("tab", { name: "公开名单", exact: true });
+  await rosterTab.click();
+  const density = page.getByRole("radiogroup", { name: "名单行距" });
+  const mode = page.getByRole("radiogroup", { name: "名单展示" });
+  const preview = page.locator(".invite-preview-aside #invitation-list");
+  const rows = preview.locator("tbody tr");
+  const height = () => rows.first().evaluate(row => row.getBoundingClientRect().height);
+  await expect(rows).toHaveCount(20);
+  const standard = await height();
+  await density.getByText("紧凑", { exact: true }).click();
+  const compact = await height();
+  await density.getByText("更紧凑").click();
+  expect(compact).toBeLessThan(standard);
+  expect(await height()).toBeLessThan(compact);
+  await mode.getByText("全部展示").click();
+  await expect(rows).toHaveCount(45);
+  await expect(preview.locator(".invitation-roster-pages")).toHaveCount(0);
+  await page.getByRole("tab", { name: "会议内容", exact: true }).click();
+  await page.getByRole("button", { name: /拟邀名单/ }).first().click();
+  await expect(density.getByRole("radio", { name: "更紧凑" })).toBeChecked();
+  await expect(mode.getByRole("radio", { name: "全部展示" })).toBeChecked();
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect(page.locator(".invite-editor-toolbar")).toContainText("草稿已保存");
+  expect(campaign.publishedRevision).toBe(1);
+  await page.reload();
+  await rosterTab.click();
+  await expect(mode.getByRole("radio", { name: "全部展示" })).toBeChecked();
+  await page.getByRole("button", { name: "发布更新", exact: true }).click();
+  await page.getByRole("dialog", { name: "发布会议邀请函" })
+    .getByRole("button", { name: "发布更新" }).click();
+  await expect(page.locator(".invite-campaign-bar")).toContainText("已发布");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(`${origin}/i/${token}`);
+  const list = page.locator("#invitation-list");
+  await expect(list.locator("table")).toHaveAttribute("data-density", "dense");
+  await expect(list.locator("tbody tr")).toHaveCount(45);
+  const search = list.getByRole("searchbox");
+  await search.fill("演示嘉宾12");
+  await expect(list.locator("tbody tr")).toHaveCount(1);
+  await expect(list.locator("tbody tr td").first()).toHaveText("12");
+  await search.fill("查无此人");
+  await expect(list).toContainText("没有找到相关嘉宾");
+  await list.getByRole("button", { name: "查看我的位置" }).click();
+  await expect(search).toHaveValue("");
+  await expect(list.locator("tbody tr").last()).toBeFocused();
+  await expect(list.locator(".invitation-roster-pages")).toHaveCount(0);
+  const settings = campaign.published.modules.find(m => m.type === "invitees")!.settings!;
+  settings.rosterPagination = "paged";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(list.locator("tbody tr")).toHaveCount(20);
+  await list.getByRole("button", { name: "查看我的位置" }).click();
+  await expect(list.locator(".invitation-roster-pages")).toContainText("3 / 3");
+});
+
 test("roster note editing retains the invitation content permission boundary", async ({
   page,
 }) => {
@@ -204,6 +267,8 @@ test("roster note editing retains the invitation content permission boundary", a
   await adminFixture(page, ["invitation:view", "invitation:publish"]);
   await page.goto(`${origin}/#/invitations`);
   await page.getByRole("tab", { name: "公开名单", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "全部展示" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "更紧凑" })).toBeDisabled();
   await expect(
     page.getByRole("textbox", { name: "拟邀名单提示文案", exact: true }),
   ).toBeDisabled();
@@ -3192,7 +3257,17 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   await page.goto(`${origin}/i/${token}`);
   await expect(page.locator(".tidal-landscape")).toHaveJSProperty("complete", true);
   await expect(page.locator(".invitation-agenda__day")).toHaveCount(2);
-  await expect(page.locator("#invitation-agenda .tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾", "第三位嘉宾", "第四位嘉宾"]);
+  const panel = page.locator("#invitation-agenda .tidal-group");
+  await expect(panel.locator(".tidal-person strong")).toHaveText(["圆桌嘉宾", "演示嘉宾", "第三位嘉宾", "第四位嘉宾"]);
+  const panelGuest = panel.getByLabel("圆桌嘉宾的嘉宾介绍");
+  await panelGuest.focus();
+  await panelGuest.press("Enter");
+  await expect(panel.locator("details[open] > .tidal-bio")).toHaveText("嘉宾介绍第二行");
+  await expect(panel.locator("details[open] > .tidal-bio")).toHaveCSS("animation-name", /tidal-bio-appear/);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(panel.locator("details[open] > .tidal-bio")).toHaveCSS("animation-name", "none");
+  await panelGuest.press("Space");
+  await expect(panel.locator("details[open]")).toHaveCount(0);
   await expect(page.locator("#invitation-guests img, #invitation-guests .tidal-group")).toHaveCount(0);
   await expect(page.locator(".tidal-directory tbody tr")).toHaveCount(4);
   await page.getByRole("searchbox", { name: "查找嘉宾姓名或机构" }).fill("圆桌");
