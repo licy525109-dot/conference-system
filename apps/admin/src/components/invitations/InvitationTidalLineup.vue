@@ -181,32 +181,18 @@ summary.tidal-person-head:focus-visible {
   white-space: pre-line;
 }
 .tidal-solo > .tidal-person {
-  --portrait-gold: #e5c999;
+  --portrait-gold: #f1dcb7;
   --portrait-detail: #eee3d2;
   --portrait-inset: clamp(15px, 4.4cqw, 26px);
-  position: relative;
-  isolation: isolate;
   border: 1px solid #53473a;
   border-radius: 5px;
-  background: #29231f;
+  background: #352f2b linear-gradient(106deg, #292526, #493c35 58%, #715b4b);
   color: #fff9ef;
 }
-/* Keep the cover painting on the heading when a long biography is expanded. */
 .tidal-solo .tidal-person-head {
-  position: relative;
-  isolation: isolate;
   padding: 12px var(--portrait-inset);
   gap: clamp(14px, 4cqw, 24px);
   border-radius: inherit;
-}
-.tidal-solo .tidal-person-head::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(96deg, #24201e 1%, rgb(37 31 28 / 96%) 26%, rgb(49 39 31 / 84%) 55%, rgb(57 43 29 / 48%) 80%, rgb(42 33 26 / 64%)),
-              url("/invitation-art/tidal-gold.webp") center 78% / cover no-repeat;
 }
 .tidal-solo .tidal-portrait {
   order: 1;
@@ -221,7 +207,6 @@ summary.tidal-person-head:focus-visible {
   gap: 4px;
 }
 .tidal-solo .tidal-text-only { padding-block: 9px; }
-.tidal-solo .tidal-text-only::before { opacity: .6; }
 .tidal-solo .tidal-text-only .tidal-byline {
   flex-direction: row;
   align-items: baseline;
@@ -244,14 +229,6 @@ summary.tidal-person-head:focus-visible {
   gap: 7px;
   color: var(--portrait-gold);
   font: 500 11px / 1.4 var(--invite-global-font);
-}
-.tidal-solo .tidal-status::before {
-  content: "";
-  width: 23px;
-  height: 6px;
-  background: var(--portrait-gold);
-  -webkit-mask: url("/invitation-art/guanchao-waves.svg") center / contain no-repeat;
-  mask: url("/invitation-art/guanchao-waves.svg") center / contain no-repeat;
 }
 .tidal-solo .tidal-role,
 .tidal-solo .tidal-bio {

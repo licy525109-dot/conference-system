@@ -3278,7 +3278,7 @@ test("tidal invitation links speakers in the editor and renders a solo and a pan
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBe(320);
 });
 
-test("tidal invitation shows single speakers on an illustrated banner with a right-hand portrait", async ({ page }) => {
+test("tidal invitation shows single speakers on a plain gradient with a right-hand portrait", async ({ page }) => {
   const doc = document();
   doc.content = applyInvitationPreset(doc.content, "tidal");
   const guest = doc.content.guests[0];
@@ -3296,7 +3296,12 @@ test("tidal invitation shows single speakers on an illustrated banner with a rig
   const copy = head.locator(".tidal-person-copy");
   const copyRight = await copy.evaluate(el => el.getBoundingClientRect().right);
   expect(await portrait.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThan(copyRight);
-  expect(await head.evaluate(el => getComputedStyle(el, "::before").backgroundImage)).toContain("url(");
+  const background = await card.evaluate(el => getComputedStyle(el).backgroundImage);
+  expect(background).toMatch(/^linear-gradient\(/);
+  expect(background.match(/gradient\(/g)).toHaveLength(1);
+  expect(background).not.toContain("url(");
+  expect(await head.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  expect(await card.locator(".tidal-status").evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   await expect(head.getByText("展开介绍")).toBeVisible();
   await head.press("Enter");
   await expect(card.locator(".tidal-bio")).toHaveText(guest.biography);
