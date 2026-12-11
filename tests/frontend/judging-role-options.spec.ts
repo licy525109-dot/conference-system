@@ -9,7 +9,8 @@ test("operators can replace the TED panel, remove all four default types and add
   let config = defaultJudgingConfig(),
     revision = 1;
   config.judges = [{ id: "J01", name: "联排嘉宾", role: "expert", room: "", phone: "", userId: "" }];
-  config.rubrics.experience.title = "双席共用评分表";
+  config.roleOptions!.find((r) => r.id === "experience")!.label = "体验席";
+  config.rubrics.experience.title = "上午大众评审评分表";
   const summary = () => ({
     id: "roles",
     title: "评委类型联排",
@@ -56,6 +57,9 @@ test("operators can replace the TED panel, remove all four default types and add
   const save = () => page.getByRole("button", { name: "保存评分表与规则" }).click();
   await page.goto("http://localhost:5174/#/judging?event=roles");
   await forms();
+  await choose("大众评审");
+  await expect(page.getByRole("radio", { name: "体验席", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("评分表标题")).toHaveValue("上午大众评审评分表");
   await choose("TED 专家");
   await add.click();
   await addDialog.getByRole("textbox", { name: "类型名称" }).fill("演讲评委团");
@@ -79,9 +83,9 @@ test("operators can replace the TED panel, remove all four default types and add
   await page.reload();
   await forms();
   await expect(page.getByRole("radio", { name: "TED 专家" })).toHaveCount(0);
-  for (const label of ["总部讲师", "体验席", "观察席", "演讲评委团"]) {
+  for (const label of ["总部讲师", "大众评审", "观察席", "演讲评委团"]) {
     await choose(label);
-    if (label === "观察席") await expect(page.getByLabel("评分表标题")).toHaveValue("双席共用评分表");
+    if (label === "观察席") await expect(page.getByLabel("评分表标题")).toHaveValue("上午大众评审评分表");
     await remove.click();
     if (label === "演讲评委团") {
       await removeDialog.getByText("请选择", { exact: true }).click();

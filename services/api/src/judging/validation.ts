@@ -206,7 +206,7 @@ export function validateConfig(
       name: str(r.name, "教室名"),
       ...(rounds !== undefined && { rounds: num(rounds, "课堂轮数", 1, 250, true) }),
       ...(allRoundsOpen !== undefined && { allRoundsOpen }),
-      experience: num(r.experience, "体验配额", 0, 500, true),
+      experience: num(r.experience, "大众评审配额", 0, 500, true),
       observer: num(r.observer, "观察配额", 0, 500, true)
     };
   });
