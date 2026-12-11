@@ -3,7 +3,7 @@ export type BaseJudgeRole = (typeof judgeRoles)[number];
 export type JudgeRole = BaseJudgeRole | `${BaseJudgeRole}_${string}`;
 export const roleLabels: Record<BaseJudgeRole, string> = {
   lecturer: "总部讲师",
-  experience: "体验席",
+  experience: "大众评审",
   observer: "观察席",
   expert: "TED 专家"
 };
@@ -14,10 +14,16 @@ export interface JudgingRoleOption {
 export const baseJudgeRole = (role: JudgeRole) => role.split("_", 1)[0] as BaseJudgeRole;
 export const isJudgeRoleId = (id: string): id is JudgeRole =>
   judgeRoles.some((base) => id === base || (id.startsWith(base + "_") && id.length > base.length + 1));
-export const judgingRoles = (c: Pick<JudgingConfig, "roleOptions">): JudgingRoleOption[] =>
-  c.roleOptions ?? judgeRoles.map((id) => ({ id, label: roleLabels[id] }));
+export const legacyExperienceLabel = "体验席";
+export function judgingRoles({ roleOptions }: Pick<JudgingConfig, "roleOptions">): JudgingRoleOption[] {
+  if (!roleOptions) return judgeRoles.map((id) => ({ id, label: roleLabels[id] }));
+  // 旧赛事可能已将新名称用于自定义类型，避免重名导致导入错配或无法保存。
+  const legacy = roleOptions.find((r) => r.id === "experience" && r.label === legacyExperienceLabel);
+  if (!legacy || roleOptions.some((r) => r.label === roleLabels.experience)) return roleOptions;
+  return roleOptions.map((r) => (r === legacy ? { ...r, label: roleLabels.experience } : r));
+}
 export const judgingRoleLabel = (c: Pick<JudgingConfig, "roleOptions">, id: JudgeRole) =>
-  c.roleOptions?.find((r) => r.id === id)?.label ?? roleLabels[baseJudgeRole(id)];
+  judgingRoles(c).find((r) => r.id === id)?.label ?? roleLabels[baseJudgeRole(id)];
 export type Stage = "professional" | "audience" | "ted";
 export const stages: Stage[] = ["professional", "audience", "ted"];
 export const maxPoints: Record<Stage, number> = { professional: 40, audience: 30, ted: 30 };

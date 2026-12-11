@@ -5,7 +5,9 @@ import {
   judgeRoles,
   judgingRoleLabel,
   judgingRoles,
+  legacyExperienceLabel,
   periodNames,
+  roleLabels,
   sessionPeriod,
   rehearsalUserId,
   type JudgingConfig,
@@ -29,7 +31,7 @@ export const spec: Record<Section, { label: string; fields: Field[] }> = {
       { key: "name", label: "教室名称" },
       { key: "rounds", label: "课堂轮数", aliases: ["轮数", "轮次"], kind: "num" },
       { key: "allRoundsOpen", label: "评分开放方式", kind: "roundMode" },
-      { key: "experience", label: "体验席配额", kind: "num" },
+      { key: "experience", label: "大众评审配额", aliases: [legacyExperienceLabel + "配额"], kind: "num" },
       { key: "observer", label: "观察席配额", kind: "num" }
     ]
   },
@@ -153,7 +155,11 @@ export async function prepareImport(file: File, current: JudgingConfig, selected
           else throw new Error(sheet.name + " 第 " + (i + 2) + " 行场别请填「上午场」或「下午场」");
         } else if (f.kind === "role") {
           const roles = judgingRoles(next);
-          record[f.key] = (roles.find((r) => r.id === v) ?? roles.find((r) => r.label === v))?.id ?? v;
+          const match = roles.find((r) => r.id === v) ?? roles.find((r) => r.label === v);
+          const legacy =
+            v === legacyExperienceLabel &&
+            roles.some((r) => r.id === "experience" && r.label === roleLabels.experience);
+          record[f.key] = match?.id ?? (legacy ? "experience" : v);
         } else if (f.kind === "stage") record[f.key] = v === "课堂" ? "class" : v === "TED" ? "ted" : v;
         else record[f.key] = v;
       });

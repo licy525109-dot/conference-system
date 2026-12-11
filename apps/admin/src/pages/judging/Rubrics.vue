@@ -13,7 +13,7 @@
     </el-select>
     <p v-if="config.scoringPlan === 'withQualifiers'" class="j-note">
       在「名单与排场 → 选手」填写初赛、复赛百分制原分。系统取平均值的 10%
-      计入全天成绩。体验席与观察席的有效评分合并取平均，满分 20 分。
+      计入全天成绩。大众评审与观察席的有效评分合并取平均，满分 20 分。
     </p>
     <h3>选手与评委共用说明</h3>
     <el-form label-position="top" :disabled="disabled" class="j-pair">

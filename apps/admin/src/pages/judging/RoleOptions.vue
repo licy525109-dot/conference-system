@@ -9,7 +9,7 @@
     </template>
   </div>
   <el-checkbox v-if="canShare" v-model="config.sameAudienceForm" :disabled="disabled">
-    体验席与观察席共用量表
+    大众评审与观察席共用量表
   </el-checkbox>
   <el-dialog v-model="adding" title="新增评委类型" width="min(460px,94vw)" append-to-body>
     <el-form label-position="top" @submit.prevent="add">
@@ -91,7 +91,7 @@ const canShare = computed(
 );
 const policyLabels = computed<Record<BaseJudgeRole, string>>(() => ({
   lecturer: "专业分 · 40 分（讲师席）",
-  experience: "大众分 · " + stageCaps(props.config.scoringPlan).audience + " 分（体验席配额）",
+  experience: "大众分 · " + stageCaps(props.config.scoringPlan).audience + " 分（大众评审配额）",
   observer: "大众分 · " + stageCaps(props.config.scoringPlan).audience + " 分（观察席配额）",
   expert: "TED 分 · 30 分（主会场）"
 }));
