@@ -20,7 +20,7 @@ interface BoardRead {
   notes: Prisma.JsonValue;
 }
 
-function rights(admin: CurrentAdmin) {
+export function rights(admin: CurrentAdmin) {
   const has = (code: string) => admin.permissions?.includes(code) === true;
   const direct = has("*") || has("live-board:direct");
   if (!has("*") && !has("live-board:view")) throw new ForbiddenException("无权查看现场看板");
@@ -55,7 +55,7 @@ const externalEntry = (meeting: { id: string; title: string }) => ({
   id: externalPrefix + meeting.id, title: meeting.title
 });
 
-function resolveBoard(key: string, admin: CurrentAdmin) {
+export function resolveBoard(key: string, admin: CurrentAdmin) {
   if (!key.startsWith(externalPrefix)) {
     requireConferenceGrant(admin, key);
     return { id: key, external: false };

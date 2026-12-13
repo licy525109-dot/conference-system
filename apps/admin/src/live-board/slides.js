@@ -69,11 +69,11 @@ function slideConsole(m) {
       </div>`
       : `<div class="slideIdle">${icon("screen", 34)}<h3>本环节不使用 PPT</h3>
         <p>导演切换到使用 PPT 的环节后，此处将显示放映进度。</p></div>`}
-   ${a.ppt ? `<div class="slideHelp">${icon("note", 17)}<span>自动同步请在看板上方连接 WPS。手动翻页只更新看板页码。</span></div>` : ""}
+   ${a.ppt ? `<div class="slideHelp">${icon("note", 17)}<span>在上方连接 WPS 并开启同步。手动报页会暂停同步，不会控制 WPS 翻页。</span></div>` : ""}
   </section>`;
 }
 
-let lastSlideContext;
+let lastSlideContext, slideRevision = 0;
 function refreshSlides(m) {
   const { a, s, pg, n, demo } = m;
   const context = {
@@ -83,7 +83,7 @@ function refreshSlides(m) {
   const encoded = JSON.stringify(context);
   if (encoded !== lastSlideContext) {
     lastSlideContext = encoded;
-    send(context);
+    send({ ...context, revision: ++slideRevision });
   }
   if (!a.ppt) return;
   if ($("pptInline")) {
@@ -109,21 +109,27 @@ function reportSlide(m, page, total, source = "manual") {
   if (!mayTurnSlides(m) || (role === 2 && total !== m.n)) return;
   if (!Number.isInteger(total) || !Number.isInteger(page) || page < 1 || page > total || total > 9999) return;
   if (source === "wps" && page === m.pg && total === m.n) return;
-  if (source !== "wps") send({ type: "ppt-manual" });
+  if (source !== "wps") {
+    // Invalidate an in-flight WPS reading even if we reconfirm the same number.
+    lastSlideContext = undefined;
+    send({ type: "ppt-manual" });
+  }
   if (source === "settings" && role === 0 && total !== (m.a.pages || 0)) {
     m.a.pages = total;
     saveArea("config", db.cfg);
   }
   const itemId = m.a.id;
   db.slides[itemId] = { page, total, basePages: m.a.pages || 0, speaker: m.a.speaker || "" };
-  saveArea("slides", { sid: m.s.id, itemId, page, total });
+  const data = { sid: m.s.id, itemId, page, total };
+  if (source === "wps") send({ type: "save", area: "slides", data, autoRevision: slideRevision });
+  else saveArea("slides", data);
   refreshSlides(model());
 }
 
 function followSlides(message) {
   if (!db || db.mode !== "live" || role !== 4 || !permissions.ppt || db.cfg.roleVisible[4] === false) return;
   const m = model();
-  if (!m.a.ppt || m.s.id !== message.sid || m.a.id !== message.itemId) return;
+  if (message.revision !== slideRevision || !m.a.ppt || m.s.id !== message.sid || m.a.id !== message.itemId) return;
   reportSlide(m, message.page, message.total, "wps");
 }
 

@@ -3208,3 +3208,22 @@ model AdminExternalBoardGrant {
   @@index([externalBoardId])
   @@map("admin_external_board_grants")
 }
+
+model WpsRelay {
+  adminUserId String
+  boardKey    String
+  keyHash     String
+  codeHash    String?   @unique
+  tokenHash   String?   @unique
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  heartbeatAt DateTime?
+  page        Int       @default(0)
+  total       Int       @default(0)
+  deck        String    @default("")
+  seq         Int       @default(0)
+
+  @@id([adminUserId, boardKey])
+  @@index([expiresAt])
+  @@map("wps_relays")
+}

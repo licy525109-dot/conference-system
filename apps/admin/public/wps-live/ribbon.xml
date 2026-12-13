@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddInLoad">
+  <ribbon>
+    <tabs>
+      <tab id="GuanChaoLiveTab" label="观潮会集">
+        <group id="GuanChaoLiveGroup" label="现场看板">
+          <button id="GuanChaoLivePair" label="连接看板" onAction="OnBoardConnect"/>
+          <button id="GuanChaoLiveState" label="查看状态" onAction="OnBoardState"/>
+          <button id="GuanChaoLiveStop" label="停止发送" onAction="OnBoardStop"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

@@ -18,8 +18,8 @@
       </select>
       <button v-if="canCreate" type="button" :disabled="loading || dirty || creating" @click="createDialog?.showModal()">新建外部会议</button>
       <button v-if="active && ready" type="button" @click="copyLink">复制链接</button>
-      <WpsFollow v-if="pptTarget && !offline && !saveError" ref="follow"
-        :key="pptKey" :target="pptTarget" @read="reportPage" />
+      <WpsDirect v-if="active && pptTarget" ref="direct" :key="generation"
+        :conference-id="active.id" :target="pptTarget" :online="!offline && !saveError" @read="reportPage" />
       <span class="board-state" role="status" :class="{ warn: offline || dirty, failed: saveError || accessLost }">
         {{ status }}
       </span>
@@ -84,15 +84,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElMessage } from "element-plus";
-import WpsFollow from "../components/WpsFollow.vue";
-import type { SlideTarget, PageReading } from "../services/wps-follow";
+import WpsDirect from "../components/WpsDirect.vue";
 import boardDocument from "../live-board/document";
 import { useAdminSession } from "../stores/admin-session";
 import { getAdminToken } from "../services/api";
 import {
   BoardRequestError, boardAreas, getBoardSnapshot, listBoardConferences, saveBoardArea,
   createExternalBoard, describeBoardConfig, readBoardConfig,
-  type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
+  type WpsTarget, type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
 } from "../services/live-board";
 
 const panel = ref<HTMLElement>();
@@ -219,17 +218,14 @@ async function copyLink() {
 
 const permissionFor = { config: "direct", timing: "time", notes: "notes", slides: "ppt" } as const;
 const versions: BoardVersions = { configVersion: 0, timingVersion: 0, slidesVersion: 0, notesVersion: 0 };
-const pptTarget = shallowRef<SlideTarget>();
-const follow = ref<InstanceType<typeof WpsFollow>>();
-const pptKey = computed(() => {
-  const t = pptTarget.value;
-  return t && JSON.stringify([generation.value, t.sid, t.itemId, t.speaker, t.title, t.basePages]);
-});
-function reportPage(value: PageReading) {
+const pptTarget = shallowRef<WpsTarget>();
+const direct = ref<InstanceType<typeof WpsDirect>>();
+function reportPage(value: Pick<WpsTarget, "page" | "total">) {
   const target = pptTarget.value;
-  if (!target || !initial.value?.permissions.ppt || offline.value || saveError.value) return;
+  if (!target?.ppt || !initial.value?.permissions.ppt || offline.value || saveError.value) return;
   frame.value?.contentWindow?.postMessage({
-    type: "ppt-auto", sid: target.sid, itemId: target.itemId, page: value.page, total: value.total
+    type: "ppt-auto", sid: target.sid, itemId: target.itemId, revision: target.revision,
+    page: value.page, total: value.total
   }, "*");
 }
 
@@ -360,17 +356,20 @@ function onMessage(event: MessageEvent) {
   if (event.data?.type === "ppt-context") {
     const info = event.data;
     pptTarget.value = snapshot.permissions.ppt && info.role === 4 && info.demo === false &&
-      info.ppt === true && typeof info.sid === "string" && typeof info.itemId === "string"
+      typeof info.ppt === "boolean" && Number.isInteger(info.revision) && typeof info.sid === "string" && typeof info.itemId === "string"
       ? info : undefined;
     return;
   }
   if (event.data?.type === "ppt-manual") {
-    follow.value?.stop();
+    direct.value?.pause("已手动报页");
     return;
   }
   if (event.data?.type !== "save") return;
   const { area, data }: { area: BoardArea; data: unknown } = event.data;
   if (!boardAreas.includes(area)) return;
+  // A peer's update or a manual action can arrive between ppt-auto and the frame's reply.
+  if (area === "slides" && event.data.autoRevision !== undefined &&
+    (event.data.autoRevision !== pptTarget.value?.revision || !direct.value?.isRunning() || offline.value)) return;
   if (!snapshot.permissions[permissionFor[area]] && !(area === "slides" && snapshot.permissions.time)) return;
   if (!data || typeof data !== "object" || Array.isArray(data)) return;
   const now = Date.now();
@@ -408,10 +407,10 @@ async function writeNext() {
     const status = error instanceof BoardRequestError ? error.status : 0;
     if (area === "slides" && status !== 401 && status !== 404) {
       // Never suspend the clock or discard another role's queued changes on a page conflict.
-      follow.value?.stop();
+      direct.value?.pause("页码保存失败");
       queued.delete("slides");
       versions.slidesVersion = -1;
-      ElMessage.warning("页码未能同步，已停止跟随。请核对当前环节与最新页码。");
+      ElMessage.warning("页码未能同步，已暂停自动同步。请核对当前环节与最新页码。");
       return;
     }
     if (isDenied(error)) return;
@@ -471,7 +470,7 @@ async function poll() {
       }
     }
     if ("config" in result) showSummary(result.config);
-    if ("slides" in result) follow.value?.stop("另一台设备已更新页码，自动跟随已停止。");
+    if ("slides" in result) direct.value?.pause("其他设备已报页");
     frame.value?.contentWindow?.postMessage({ type: "update", snapshot: result }, "*");
   } catch (error) {
     if (run === generation.value && !isDenied(error)) offline.value = true;
@@ -604,8 +603,8 @@ onBeforeUnmount(() => {
   padding: 0 10px;
 }
 .board-bar select {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 185px;
+  min-width: min(160px, 100%);
   max-width: 540px;
   text-overflow: ellipsis;
 }

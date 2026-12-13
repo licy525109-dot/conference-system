@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>连接看板</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="bridge.js"></script>
+<script defer src="connect.js"></script>
+</head>
+<body class="pairing">
+<main>
+  <h1>连接现场看板</h1>
+  <p>在「PPT 播放」岗点击「连接 WPS」，粘贴看板上的一次性配对码。</p>
+  <form id="form">
+    <label for="code">10 位配对码</label>
+    <input id="code" placeholder="XXXXX XXXXX" autocomplete="off" spellcheck="false" maxlength="25" autofocus required>
+    <button type="submit" id="pair">连接看板</button>
+  </form>
+  <p role="status" id="message">配对码 3 分钟有效。仅同步页码和总页数，不传输文稿或画面。</p>
+  <button type="button" id="close" hidden>完成</button>
+</main>
+</body></html>

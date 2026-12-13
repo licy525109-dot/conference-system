@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>安装 WPS 直连 · 观潮会集</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <span class="brand">观潮会集　/　现场看板</span>
+  <h1>让看板跟着 WPS 翻页</h1>
+  <p>只在放映电脑安装一次。演讲时照常使用翻页笔或键盘。其他岗位打开看板即可看到放映进度。</p>
+  <div class="installers">
+    <article><h2>Windows</h2>
+      <p>解压后双击 <strong>Windows.cmd</strong>，保留同目录的 Windows.ps1。请使用支持 JS 加载项的 WPS 演示桌面版。</p>
+      <a class="download" href="./GuanChaoLive-Windows.zip" download>下载 Windows 安装包</a>
+    </article>
+    <article><h2>Mac</h2>
+      <p>解压后打开 <strong>Mac.command</strong>。建议使用新版 WPS 演示，7.4 系列可能出现插件按钮不显示或点击无反应。</p>
+      <a class="download" href="./GuanChaoLive-Mac.zip" download>下载 Mac 安装包</a>
+    </article>
+  </div>
+  <section>
+    <h2>第一次连接</h2>
+    <ol>
+      <li>安装成功后保存文稿，完整退出 WPS，再打开演示文稿。确认顶部出现「观潮会集」。</li>
+      <li>在浏览器打开本场看板，选择「PPT 播放」→「连接 WPS」。复制 10 位配对码，3 分钟内有效，仅能使用一次。</li>
+      <li>在 WPS 点「观潮会集」→「连接看板」，粘贴配对码。回到看板核对当前嘉宾，点击「开启同步」。请让看板保持打开。</li>
+      <li>在 WPS 放映并翻两页，回退一页，核对看板。换嘉宾或换文稿时，在播放台确认后继续同步。</li>
+    </ol>
+    <details><summary>没有出现按钮，或页码停住了？</summary>
+      <p>先用看板的「设置页码」和「上一页 / 下一页」报页。手动操作只更新看板，不会控制 WPS。</p>
+      <p>核对 WPS 版本、是否允许加载项以及网络连接。确保只有一个放映窗口。若配对过期，重新生成配对码。无法运行安装程序时，请联系现场技术人员，不要关闭系统安全防护。</p>
+    </details>
+    <details><summary>安装范围、数据和卸载</summary>
+      <p>安装程序只为当前用户登记「GuanChaoLive」在线演示加载项，已有配置变更前会备份。加载项从本平台加载。配对最长 8 小时，只上报页码、总数、随机文稿标识及消息序号，文稿、路径和画面留在本机。</p>
+      <p>结束后在播放台断开，或在 WPS 点「停止发送」。卸载时，在解压目录运行 <code>Windows.cmd -Uninstall</code> 或 <code>./Mac.command --uninstall</code>，然后重启 WPS。</p>
+    </details>
+  </section>
+  <small>播放岗账号由管理员按会议分配。请勿分享配对码。没有播放岗权限时，请先联系会议管理员。</small>
+</main></body></html>
