@@ -16,6 +16,11 @@ test("conference board separates access, synchronizes live time and preserves lo
     notesVersion: 0,
   };
   const writes: string[] = [];
+  const wps = { status: "waiting", page: 0, total: 0, deck: "", seq: 0 };
+  let pairs = 0, closes = 0, expired = false;
+  const show = (page: number, total = 36, deck = "aaaa1111aaaa1111") => {
+    Object.assign(wps, { status: "connected", page, total, deck, seq: wps.seq + 1 });
+  };
   let revoke = false,
     conflict = false;
   const errors: string[] = [];
@@ -44,6 +49,23 @@ test("conference board separates access, synchronizes live time and preserves lo
           },
         });
       if (path.endsWith("/live-board")) return send([{ id: "meeting", title: "测试会议" }]);
+      if (path.includes("/live-board/meeting/wps/")) {
+        expect(job).toBe("ppt");
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().headers().authorization).toBe("Bearer local-board-fixture");
+        if (path.endsWith("/create")) {
+          expect(route.request().postDataJSON()).toEqual({});
+          return send({ key: "fixture-" + ++pairs, code: "2ABCD34567", expiresIn: 180 });
+        }
+        expect(route.request().postDataJSON()).toEqual({ key: "fixture-" + pairs });
+        if (path.endsWith("/close")) {
+          closes++;
+          return send({ closed: true });
+        }
+        expect(path).toMatch(/\/read$/);
+        if (expired) return route.fulfill({ status: 403, json: { message: "expired" } });
+        return send(wps);
+      }
       if (path.endsWith("/live-board/meeting")) {
         if (job === "time" && revoke) return route.fulfill({ status: 403, json: { message: "denied" } });
         if (route.request().method() === "PATCH") {
@@ -102,10 +124,26 @@ test("conference board separates access, synchronizes live time and preserves lo
     roles: string[]; roleVisible: boolean[]; sessions: Array<{items: Array<Record<string, unknown>>}>;
   };
   cfg.roles.length = cfg.roleVisible.length = 4;
-  Object.assign(cfg.sessions[0].items[0], { ppt: true, pages: 30 });
-  state.configVersion = Number(state.configVersion) + 1;
   const player = await open("ppt");
   const desk = player.frame;
+  const source = player.page;
+  const button = (name: string) => source.getByRole("button", { name, exact: true });
+  await expect(desk.getByText("本环节不使用 PPT")).toBeVisible();
+  await button("连接 WPS").click();
+  const pairing = source.getByRole("dialog", { name: "连接 WPS" });
+  await expect(pairing.getByLabel("一次性配对码")).toHaveValue("2ABCD34567");
+  await expect(pairing.getByRole("link", { name: "安装说明" })).toHaveAttribute("href", "/wps-live/setup.html");
+  await expect(pairing).toContainText("Windows 或 Mac");
+  await expect(pairing).toContainText("「观潮会集」→「连接看板」");
+  await button("复制配对码").click();
+  await expect(pairing).toContainText(/已复制配对码|已选中/);
+  show(8);
+  await button("保留连接").click();
+  await expect(button("开启同步")).toHaveCount(0);
+  expect(state.slidesVersion).toBe(0);
+  Object.assign(cfg.sessions[0].items[0], { ppt: true, pages: 30 });
+  state.configVersion = Number(state.configVersion) + 1;
+  await expect(button("开启同步")).toBeEnabled();
   await expect(desk.locator("#slidePage")).toHaveText("1");
   await expect(desk.locator("#slideTotal")).toHaveText("30");
   await expect(desk.locator("[data-act=start], [data-act=agenda], #original")).toHaveCount(0);
@@ -123,93 +161,82 @@ test("conference board separates access, synchronizes live time and preserves lo
   expect(state.timingVersion).toBe(hold);
   expect(state.notesVersion).toBe(0);
 
-  // Simulate a local presenter window. The board should receive numbers only, no captured frames.
-  const source = player.page;
-  await source.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.id = "local-source";
-    canvas.width = 640;
-    canvas.height = 360;
-    canvas.hidden = true;
-    document.body.appendChild(canvas);
-    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
-      value: async () => {
-        const stream = canvas.captureStream(10);
-        const redraw = window.setInterval(() => {
-          if (stream.active) canvas.getContext("2d")!.drawImage(canvas, 0, 0);
-          else clearInterval(redraw);
-        }, 100);
-        return stream;
-      },
-    });
-  });
-  const draw = (pageNumber: number, total = 36) => source.evaluate(([n, t]) => {
-    const canvas = document.getElementById("local-source") as HTMLCanvasElement;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#242526";
-    ctx.fillRect(0, 0, 640, 360);
-    ctx.font = "24px Arial";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(n + " / " + t, 45, 60);
-  }, [pageNumber, total]);
-  await draw(8);
-  const followButton = source.getByRole("button", { name: "跟随 WPS" });
-  await followButton.click();
-  await source.getByRole("button", { name: "选择 WPS 窗口" }).click();
-  const video = source.locator("dialog video");
-  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
-  const rect = (await video.boundingBox())!;
-  await source.mouse.move(rect.x + rect.width * 35 / 640, rect.y + rect.height * 34 / 360);
-  await source.mouse.down();
-  await source.mouse.move(rect.x + rect.width * 151 / 640, rect.y + rect.height * 69 / 360);
-  await source.mouse.up();
-  await expect(source.getByText("识别到第 8 / 36 页")).toBeVisible();
+  // A paired deck never reports until the operator explicitly confirms. Idle is a valid first state.
+  await expect(source.locator(".wps-direct .signal")).toContainText("8 / 36");
+  show(0, 0, "");
+  await expect(source.locator(".wps-direct .signal")).toContainText("等待放映");
+  await button("开启同步").click();
+  await expect(button("暂停同步")).toBeVisible();
   await expect(desk.locator("#slidePage")).toHaveText("4");
-  await source.getByRole("button", { name: "确认并跟随" }).click();
+  show(8);
   await expect(desk.locator("#slidePage")).toHaveText("8");
-  await draw(17);
+  show(17);
   await expect(f.locator("#pptValue")).toHaveText("17 / 36");
-  await draw(2);
+  show(2);
   await expect(desk.locator("#slidePage")).toHaveText("2");
   await desk.getByRole("button", { name: "上一页" }).click();
-  await expect(followButton).toBeVisible();
+  await expect(button("继续同步")).toBeVisible();
+  show(7);
+  await expect(source.locator(".wps-direct .signal")).toContainText("7 / 36");
   await expect(f.locator("#pptValue")).toHaveText("1 / 36");
-  await expect(video).toHaveJSProperty("srcObject", null);
-
-  // Capture actual slide colours rather than a presenter counter, including reverse jumps.
-  const paint = (color: string) => source.evaluate((color) => {
-    const canvas = document.getElementById("local-source") as HTMLCanvasElement;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 640, 360);
-    ctx.fillStyle = "white";
-    ctx.fillRect(10, 10, 250, 20);
-    return canvas.toDataURL().split(",")[1];
-  }, color);
-  const deck = [];
-  for (const [i, color] of ["#fa8072", "#aabbdd", "#135833"].entries()) {
-    deck.unshift({ name: (i + 1) + ".png", mimeType: "image/png", buffer: Buffer.from(await paint(color), "base64") });
-  }
-  await followButton.click();
-  await source.getByRole("button", { name: /匹配画面/ }).click();
-  await source.getByLabel("选择全部图片").setInputFiles(deck);
-  await source.getByRole("button", { name: "选择 WPS 窗口" }).click();
-  await expect(source.getByText("识别到第 3 / 3 页")).toBeVisible();
-  await source.getByRole("button", { name: "确认并跟随" }).click();
-  await expect(desk.locator("#slideTotal")).toHaveText("3");
-  await paint("#fa8072");
-  await expect(desk.locator("#slidePage")).toHaveText("1");
-  await paint("#000000");
-  await expect(source.getByText(/暂未识别/)).toBeVisible();
-  await source.getByRole("button", { name: "停止跟随" }).click();
+  await button("继续同步").click();
+  await expect(desk.locator("#slidePage")).toHaveText("7");
+  show(9, 36, "bbbb2222bbbb2222");
+  await expect(source.locator(".wps-direct .signal")).toContainText("文稿已变更");
+  await expect(desk.locator("#slidePage")).toHaveText("7");
+  await button("继续同步").click();
+  await expect(f.locator("#pptValue")).toHaveText("9 / 36");
+  Object.assign(wps, { status: "stale", page: 0, total: 0, deck: "", seq: 0 });
+  await expect(button("继续同步")).toBeDisabled();
+  show(3, 3);
+  await expect(button("继续同步")).toBeEnabled();
+  await expect(desk.locator("#slidePage")).toHaveText("9");
+  await button("继续同步").click();
+  await expect(f.locator("#pptValue")).toHaveText("3 / 3");
+  const item = cfg.sessions[0].items[0];
+  state.slides = { [String(item.id)]: { page: 2, total: 3, speaker: "", basePages: 30 } };
+  state.slidesVersion = Number(state.slidesVersion) + 1;
+  await expect(source.locator(".wps-direct .signal")).toContainText("其他设备已报页");
+  await expect(desk.locator("#slidePage")).toHaveText("2");
+  show(1, 3);
+  await expect(source.locator(".wps-direct .signal")).toContainText("1 / 3");
+  await expect(desk.locator("#slidePage")).toHaveText("2");
+  await button("继续同步").click();
   await expect(f.locator("#pptValue")).toHaveText("1 / 3");
   expect(state.timingVersion).toBe(hold);
   expect(state.configVersion).toBe(2);
 
+  // New agenda item, same WPS pair. No report to the new item or to a non-slide segment.
+  const oldId = item.id;
+  item.id = "another-talk";
+  state.configVersion = 3;
+  await expect(source.locator(".wps-direct .signal")).toContainText("环节已变更");
+  await expect(desk.locator("#slidePage")).toHaveText("1");
+  await expect(desk.locator("#slideTotal")).toHaveText("30");
+  const previous = state.slidesVersion;
+  item.ppt = false;
+  state.configVersion = 4;
+  await expect(desk.getByText("本环节不使用 PPT")).toBeVisible();
+  show(2, 3);
+  await expect(button("继续同步")).toHaveCount(0);
+  Object.assign(item, { id: oldId, ppt: true });
+  state.configVersion = 5;
+  await expect(button("继续同步")).toBeVisible();
+  expect(state.slidesVersion).toBe(previous);
+  expect(pairs).toBe(1);
+  await button("断开").click();
+  await expect.poll(() => closes).toBe(1);
+  await expect(button("连接 WPS")).toBeVisible();
+  expired = true;
+  await button("连接 WPS").click();
+  await expect(pairing.getByRole("alert")).toContainText("配对已失效");
+  await button("关闭 WPS 窗口").click();
+  await expect(f.locator("#pptValue")).toHaveText("1 / 3");
+
   const [host, timer, editor] = await Promise.all([open("view"), open("time"), open("notes")]);
   for (const view of [host, timer, editor]) {
     await expect(view.frame.locator("#pptValue")).toHaveText("1 / 3");
-    await expect(view.page.getByRole("button", { name: "跟随 WPS" })).toHaveCount(0);
+    await expect(view.page.getByRole("button", { name: "连接 WPS" })).toHaveCount(0);
   }
   await expect(host.frame.locator("#hostCue")).toBeVisible();
   await expect(host.frame.locator("[data-act=start]")).toHaveCount(0);
@@ -230,7 +257,7 @@ test("conference board separates access, synchronizes live time and preserves lo
   await f.locator('[data-role-visible="4"]').uncheck();
   await f.locator("#saveConfig").click();
   await expect(desk.locator(".slideDesk")).toHaveCount(0);
-  await expect(source.getByRole("button", { name: "跟随 WPS" })).toHaveCount(0);
+  await expect(source.getByRole("button", { name: "连接 WPS" })).toHaveCount(0);
   await expect(host.frame.locator(".oneRole")).toHaveText("只读展示");
   await expect(host.frame.locator("[data-act=roles]")).toHaveCount(0);
   conflict = true;

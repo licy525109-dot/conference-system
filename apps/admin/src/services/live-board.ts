@@ -22,11 +22,12 @@ export class BoardRequestError extends Error {
 }
 
 // Keep the HTTP status so loss of access, version conflicts and timeouts have different recovery paths.
-async function request<T>(path: string, body?: object, method: "GET" | "PATCH" | "POST" = body ? "PATCH" : "GET"): Promise<T> {
+async function request<T>(path: string, body?: object, method: "GET" | "PATCH" | "POST" = body ? "PATCH" : "GET",
+  timeoutMs = body || !path.includes("?") ? 30000 : 10000): Promise<T> {
   const token = getAdminToken();
   if (!token) throw new BoardRequestError(401, "请重新登录");
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), body || !path.includes("?") ? 30000 : 10000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${API_BASE_URL}/admin/live-board${path}`, {
       method,
@@ -35,6 +36,7 @@ async function request<T>(path: string, body?: object, method: "GET" | "PATCH" |
         ...(body && { "Content-Type": "application/json" })
       },
       cache: "no-store",
+      keepalive: path.endsWith("/wps/close"),
       signal: controller.signal,
       body: body ? JSON.stringify(body) : undefined
     });
@@ -62,6 +64,38 @@ export function saveBoardArea(id: string, area: BoardArea, version: number, data
 
 export function createExternalBoard(title: string, config?: object) {
   return request<BoardConference>("/external", { title, config }, "POST");
+}
+
+export interface WpsTarget {
+  sid: string;
+  itemId: string;
+  title: string;
+  speaker: string;
+  ppt: boolean;
+  basePages: number;
+  page: number;
+  total: number;
+  revision: number;
+}
+
+export interface WpsStatus {
+  status: "waiting" | "connected" | "stale";
+  page: number;
+  total: number;
+  deck: string;
+  seq: number;
+}
+
+export function createWpsPair(id: string) {
+  return request<{ key: string; code: string; expiresIn: number }>(`/${encodeURIComponent(id)}/wps/create`, {}, "POST", 10000);
+}
+
+export function readWpsPair(id: string, key: string) {
+  return request<WpsStatus>(`/${encodeURIComponent(id)}/wps/read`, { key }, "POST", 4500);
+}
+
+export function closeWpsPair(id: string, key: string) {
+  return request<{ closed: true }>(`/${encodeURIComponent(id)}/wps/close`, { key }, "POST", 4500);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
