@@ -11,6 +11,7 @@ import type {
   ConferenceTestDataCleanupResult,
   AdminAccount,
   InvitationGrantOption,
+  ExternalBoardOption,
   AdminAuditLog,
   AdminUser,
   ApiList,
@@ -585,6 +586,10 @@ export function updateSmsConfig(input: Record<string, unknown>) {
 
 export function listAccounts() {
   return apiRequest<{ items: AdminAccount[] }>("/admin/accounts");
+}
+
+export function listAccountExternalBoardOptions() {
+  return apiRequest<{ items: ExternalBoardOption[] }>("/admin/accounts/external-board-options");
 }
 
 export function listAccountInvitationOptions() {

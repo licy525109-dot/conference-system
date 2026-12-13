@@ -14,6 +14,7 @@ export interface AdminUser {
   permissions?: string[];
   conferenceScopeMode?: "ALL" | "ASSIGNED";
   conferenceIds?: string[];
+  externalBoardIds?: string[];
 }
 
 export interface Conference {
@@ -620,6 +621,11 @@ export interface InvitationGrantOption {
   conferenceId: string | null;
 }
 
+export interface ExternalBoardOption {
+  id: string;
+  title: string;
+}
+
 export interface AdminAccount {
   id: string;
   username: string;
@@ -628,6 +634,8 @@ export interface AdminAccount {
   conferenceScopeMode?: "ALL" | "ASSIGNED";
   conferenceIds?: string[];
   conferenceGrants?: Array<{ conferenceId: string; conference: { title: string } }>;
+  externalBoardIds?: string[];
+  externalBoards?: ExternalBoardOption[];
   invitationCampaignIds?: string[];
   invitationCampaigns?: InvitationGrantOption[];
   roles: Array<{

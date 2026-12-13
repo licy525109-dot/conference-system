@@ -281,6 +281,7 @@ model AdminUser {
   enabled                 Boolean                   @default(true)
   conferenceScopeMode     String                    @default("ASSIGNED")
   conferenceGrants        AdminConferenceGrant[]
+  externalBoardGrants     AdminExternalBoardGrant[]
   createdAt               DateTime                  @default(now())
   updatedAt               DateTime                  @updatedAt
   auditLogs               AuditLog[]
@@ -3170,4 +3171,34 @@ model LiveBoard {
   updatedAt      DateTime   @updatedAt
 
   @@map("live_boards")
+}
+
+model ExternalBoardMeeting {
+  id             String                    @id @default(cuid())
+  title          String                    @unique
+  config         Json?
+  timing         Json?
+  notes          Json?
+  configVersion  Int                       @default(0)
+  timingVersion  Int                       @default(0)
+  notesVersion   Int                       @default(0)
+  timeVisible    Boolean                   @default(false)
+  notesVisible   Boolean                   @default(false)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  adminGrants    AdminExternalBoardGrant[]
+
+  @@map("external_board_meetings")
+}
+
+model AdminExternalBoardGrant {
+  adminUserId     String
+  externalBoardId String
+  createdAt       DateTime             @default(now())
+  adminUser       AdminUser            @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  externalBoard   ExternalBoardMeeting @relation(fields: [externalBoardId], references: [id], onDelete: Cascade)
+
+  @@id([adminUserId, externalBoardId])
+  @@index([externalBoardId])
+  @@map("admin_external_board_grants")
 }

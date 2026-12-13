@@ -221,7 +221,14 @@ export class AdminAuthService {
   }
 
   private async buildCurrentAdmin(adminUser: { id: string; username: string; displayName: string | null }): Promise<CurrentAdmin> {
-    const scope = await this.prisma.adminUser.findUnique({ where: { id: adminUser.id }, select: { conferenceScopeMode: true, conferenceGrants: { select: { conferenceId: true } } } });
+    const scope = await this.prisma.adminUser.findUnique({
+      where: { id: adminUser.id },
+      select: {
+        conferenceScopeMode: true,
+        conferenceGrants: { select: { conferenceId: true } },
+        externalBoardGrants: { select: { externalBoardId: true } }
+      }
+    });
     const conferenceScopeMode = scope?.conferenceScopeMode === "ALL" ? "ALL" : "ASSIGNED";
     const permissions = await this.access().getAdminPermissions(adminUser.id);
     return {
@@ -230,7 +237,8 @@ export class AdminAuthService {
       displayName: adminUser.displayName,
       permissions: conferenceScopeMode === "ALL" ? permissions : permissions.filter(code => [...SCOPED_ADMIN_PERMISSIONS, ...SCOPED_CERTIFICATE_PERMISSIONS, ...SCOPED_INVITATION_PERMISSIONS, ...SCOPED_JUDGING_PERMISSIONS, ...SCOPED_LIVE_BOARD_PERMISSIONS].includes(code)),
       conferenceScopeMode,
-      conferenceIds: scope?.conferenceGrants?.map(item => item.conferenceId) ?? []
+      conferenceIds: scope?.conferenceGrants?.map(item => item.conferenceId) ?? [],
+      externalBoardIds: scope?.externalBoardGrants?.map(item => item.externalBoardId) ?? []
     };
   }
 

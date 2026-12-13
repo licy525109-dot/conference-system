@@ -16,6 +16,12 @@ export class AdminAccessController {
     return this.accessService.listAccounts();
   }
 
+  @Get("accounts/external-board-options")
+  @RequireAdminPermissions("system:account")
+  externalBoardOptions() {
+    return this.accessService.externalBoardOptions();
+  }
+
   @Get("accounts/invitation-options")
   @RequireAdminPermissions("system:account")
   invitationOptions() {

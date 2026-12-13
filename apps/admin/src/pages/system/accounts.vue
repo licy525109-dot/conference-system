@@ -3,7 +3,7 @@
     <AdminPageHeader title="账号管理" eyebrow="系统管理">
       <template #actions>
         <el-tooltip content="刷新账号" placement="top"><el-button :icon="Refresh" aria-label="刷新账号" :disabled="loading || saving" @click="load" /></el-tooltip>
-        <el-button type="primary" :icon="Plus" :disabled="loading || saving || Boolean(loadError)" @click="openCreate">新增账号</el-button>
+        <el-button v-if="canManageRoles" type="primary" :icon="Plus" :disabled="loading || saving || Boolean(loadError)" @click="openCreate">新增账号</el-button>
       </template>
     </AdminPageHeader>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
@@ -13,7 +13,8 @@
         <el-table-column prop="username" label="用户名" min-width="160" />
         <el-table-column prop="displayName" label="显示名" min-width="160" />
         <el-table-column label="角色" min-width="220"><template #default="{ row }">{{ rolesText(row) }}</template></el-table-column>
-        <el-table-column label="会议范围" min-width="240"><template #default="{ row }"><span class="conference-scope-text">{{ conferenceScopeText(row) }}</span></template></el-table-column>
+        <el-table-column label="报名会议范围" min-width="240"><template #default="{ row }"><span class="conference-scope-text">{{ conferenceScopeText(row) }}</span></template></el-table-column>
+        <el-table-column label="外部会议看板" min-width="220"><template #default="{ row }"><span class="conference-scope-text">{{ externalScopeText(row) }}</span></template></el-table-column>
         <el-table-column label="邀请函范围" min-width="220"><template #default="{ row }"><span class="conference-scope-text">{{ invitationScopeText(row) }}</span></template></el-table-column>
         <el-table-column label="状态" width="100"><template #default="{ row }"><AdminStatusBadge :status="row.enabled" /></template></el-table-column>
         <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button size="small" :disabled="loading || saving || Boolean(loadError)" @click="openEdit(row)">编辑</el-button></template></el-table-column>
@@ -22,6 +23,7 @@
     <el-dialog v-model="dialogVisible" :title="form.id ? '编辑账号' : '新增账号'" width="min(640px, calc(100vw - 32px))" destroy-on-close :close-on-click-modal="false" @close="form.password = ''">
       <el-alert v-if="saveError" :title="saveError" type="error" :closable="false" show-icon class="account-alert" />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" :disabled="saving" @submit.prevent="save">
+        <template v-if="canManageRoles">
         <el-form-item label="用户名" prop="username"><el-input v-model="form.username" :disabled="Boolean(form.id)" autocomplete="off" /></el-form-item>
         <el-form-item label="显示名"><el-input v-model="form.displayName" /></el-form-item>
         <el-form-item label="密码" prop="password"><el-input v-model="form.password" type="password" autocomplete="new-password" :placeholder="form.id ? '留空则不修改' : '请输入密码'" /></el-form-item>
@@ -38,11 +40,11 @@
           </div>
           <el-button v-if="invitationEditor && !form.roleIds.includes(invitationEditor.id)" link type="primary" @click="form.roleIds.push(invitationEditor.id)">添加邀请函编辑人员角色</el-button>
         </el-form-item>
-        <el-alert v-if="selectedPermissions.has('live-board:view')" class="account-alert" :closable="false" show-icon
-          :type="form.conferenceScopeMode === 'ASSIGNED' && !form.conferenceIds.length ? 'warning' : 'info'"
-          :title="form.conferenceScopeMode === 'ASSIGNED' && !form.conferenceIds.length
-            ? '尚未选择会议，该账号将看不到任何现场看板。'
-            : '现场看板使用下方会议范围。多个角色的操作权限会合并。'" />
+        <el-alert v-if="hasBoardAccess" class="account-alert" :closable="false" show-icon
+          :type="noBoardGrant ? 'warning' : 'info'"
+          :title="noBoardGrant
+            ? '请至少选择一场报名会议或外部会议看板，否则该账号将看不到任何现场看板。'
+            : '岗位权限适用于该账号可访问的所有现场看板。多个角色的权限会合并。'" />
         <el-form-item label="会议范围">
           <el-radio-group v-model="form.conferenceScopeMode" :disabled="!scopeAvailable">
             <el-radio-button value="ASSIGNED" :disabled="form.id === admin?.id">指定会议</el-radio-button>
@@ -51,8 +53,8 @@
         </el-form-item>
         <el-alert v-if="!scopeAvailable" title="未返回该账号的会议范围，本次保存将保留原有授权。" type="warning" :closable="false" show-icon class="account-alert" />
         <template v-else-if="form.conferenceScopeMode === 'ASSIGNED'">
-          <el-form-item label="授权会议">
-            <el-select v-model="form.conferenceIds" multiple filterable collapse-tags collapse-tags-tooltip :max-collapse-tags="3" :loading="choicesLoading" :loading-text="`正在加载会议（已读取 ${choicesLoadedCount} 项）`" :disabled="!choicesReady" placeholder="选择授权会议" style="width: 100%" no-data-text="暂无可授权会议">
+          <el-form-item label="报名会议">
+            <el-select v-model="form.conferenceIds" multiple filterable collapse-tags collapse-tags-tooltip :max-collapse-tags="3" :loading="choicesLoading" :loading-text="`正在加载会议（已读取 ${choicesLoadedCount} 项）`" :disabled="!choicesReady" placeholder="选择报名会议" style="width: 100%" no-data-text="暂无可授权会议">
               <el-option v-for="item in conferenceOptions" :key="item.id" :label="item.title" :value="item.id" :disabled="item.unavailable" />
             </el-select>
           </el-form-item>
@@ -60,12 +62,31 @@
             <el-alert :title="choicesError" type="error" :closable="false" show-icon />
             <el-button :icon="Refresh" :disabled="choicesLoading || saving" @click="loadConferenceChoices">重试</el-button>
           </div>
-          <p v-else-if="choicesReady" class="muted-text">可授权会议 {{ conferences.length }} 场，已选 {{ form.conferenceIds.length }} 场。</p>
-          <el-alert v-if="!form.conferenceIds.length" title="未授权报名会议，该账号不能访问报名会议数据；邀请函按下方范围单独授权。" type="info" :closable="false" show-icon class="account-alert" />
+          <p v-else-if="choicesReady" class="muted-text">可授权报名会议 {{ conferences.length }} 场，已选 {{ form.conferenceIds.length }} 场。</p>
+          <el-alert v-if="!form.conferenceIds.length" title="未选择报名会议。外部会议看板和邀请函可在下方分别授权。" type="info" :closable="false" show-icon class="account-alert" />
         </template>
-        <el-alert v-else title="全部会议包含当前及未来新增的会议；可执行的操作仍由角色权限决定。" type="warning" :closable="false" show-icon class="account-alert" />
-        <AccountInvitationGrants :key="form.id || 'new'" v-model="form.invitationCampaignIds" :existing="existingInvitations" :available="invitationScopeAvailable" :unrestricted="allInvitations" :can-view="selectedPermissions.has('invitation:view')" @ready="invitationChoicesReady = $event" />
-        <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
+        </template>
+        <p v-else class="muted-text">正在编辑 {{ form.username }} 的外部会议看板范围。角色和其他账号设置保持不变。</p>
+        <el-alert v-if="scopeAvailable && form.conferenceScopeMode === 'ALL'" title="全部会议包含当前及未来新增的报名会议和外部会议看板。可执行的操作由角色权限决定。" type="warning" :closable="false" show-icon class="account-alert" />
+        <el-alert v-else-if="!scopeAvailable || !externalAvailable" title="未读取到外部会议看板范围，本次保存将保留原授权。请刷新后重试。" type="warning" :closable="false" show-icon class="account-alert" />
+        <template v-else>
+          <el-form-item label="外部会议看板">
+            <el-select v-model="form.externalBoardIds" multiple filterable clearable collapse-tags collapse-tags-tooltip :max-collapse-tags="3"
+              aria-label="外部会议看板" placeholder="搜索并选择外部会议看板" style="width: 100%" :loading="externalLoading" :disabled="!externalReady" no-data-text="暂无外部会议看板">
+              <el-option v-for="item in externalOptions" :key="item.id" :label="item.title" :value="item.id">
+                {{ item.title }} <small>{{ item.id.slice(-6) }}</small>
+              </el-option>
+            </el-select>
+            <div class="board-help">仅授权所选会议的现场看板，不开放报名、签到或邀请函。取消选择并保存即可撤销。</div>
+          </el-form-item>
+          <div v-if="externalError" class="choice-error">
+            <el-alert :title="externalError" type="error" :closable="false" show-icon />
+            <el-button :icon="Refresh" :disabled="externalLoading || saving" @click="loadExternalBoards">重试</el-button>
+          </div>
+          <el-alert v-if="canManageRoles && form.externalBoardIds.length && !hasBoardAccess" title="当前角色没有现场看板查看权限。请在上方选择看板岗位。" type="warning" :closable="false" show-icon class="account-alert" />
+        </template>
+        <AccountInvitationGrants v-if="canManageRoles" :key="form.id || 'new'" v-model="form.invitationCampaignIds" :existing="existingInvitations" :available="invitationScopeAvailable" :unrestricted="allInvitations" :can-view="selectedPermissions.has('invitation:view')" @ready="invitationChoicesReady = $event" />
+        <el-form-item v-if="canManageRoles" label="启用"><el-switch v-model="form.enabled" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="!canSave" @click="save">保存</el-button></template>
     </el-dialog>
@@ -80,11 +101,12 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "elem
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import AdminPageHeader from "../../components/AdminPageHeader.vue";
 import AdminStatusBadge from "../../components/AdminStatusBadge.vue";
-import { createAccount, listAccounts, listConferences, listRoles, updateAccount } from "../../services/admin";
-import type { AdminAccount, Conference, Role, InvitationGrantOption } from "../../services/types";
+import { createAccount, listAccounts, listAccountExternalBoardOptions, listConferences, listRoles, updateAccount } from "../../services/admin";
+import type { AdminAccount, Conference, Role, InvitationGrantOption, ExternalBoardOption } from "../../services/types";
 import { useAdminSession } from "../../stores/admin-session";
 
 const { admin, hasPermission } = useAdminSession();
+const canManageRoles = computed(() => hasPermission("system:role"));
 const accounts = ref<AdminAccount[]>([]);
 const roles = ref<Role[]>([]);
 const conferences = ref<Conference[]>([]);
@@ -100,6 +122,12 @@ const choicesError = ref("");
 const choicesLoadedCount = ref(0);
 const scopeAvailable = ref(true);
 const initialScope = ref("");
+const externalAvailable = ref(true);
+const externalReady = ref(false);
+const externalLoading = ref(false);
+const externalError = ref("");
+const externalOptions = ref<ExternalBoardOption[]>([]);
+const initialExternal = ref("");
 const invitationScopeAvailable = ref(true);
 const invitationChoicesReady = ref(false);
 const existingInvitations = ref<InvitationGrantOption[]>([]);
@@ -114,15 +142,26 @@ const selectedPermissions = computed(() => new Set(roles.value.filter(role => ro
 const allInvitations = computed(() => form.conferenceScopeMode === 'ALL' && (selectedPermissions.value.has('invitation:access') || roles.value.some(role => form.roleIds.includes(role.id) && role.code === 'SUPER_ADMIN')));
 const invitationScopeChanged = computed(() => invitationScopeAvailable.value && (!form.id || initialInvitations.value !== invitationKey()));
 const formRef = ref<FormInstance>();
-const form = reactive({ id: "", username: "", displayName: "", password: "", roleIds: [] as string[], enabled: true, conferenceScopeMode: "ASSIGNED" as "ALL" | "ASSIGNED", conferenceIds: [] as string[], invitationCampaignIds: [] as string[] });
+const form = reactive({ id: "", username: "", displayName: "", password: "", roleIds: [] as string[], enabled: true, conferenceScopeMode: "ASSIGNED" as "ALL" | "ASSIGNED", conferenceIds: [] as string[], externalBoardIds: [] as string[], invitationCampaignIds: [] as string[] });
 let choicesRequest = 0;
+let externalRequest = 0;
 let disposed = false;
 const rules: FormRules = {
   username: [{ required: true, whitespace: true, message: "请输入用户名", trigger: "blur" }],
   password: [{ validator: (_rule, value: string, callback) => callback(form.id || value.trim() ? undefined : new Error("请输入新账号密码")), trigger: "blur" }]
 };
 const scopeChanged = computed(() => scopeAvailable.value && (!form.id || initialScope.value !== scopeKey()));
-const canSave = computed(() => !saving.value && (!scopeChanged.value || form.conferenceScopeMode === "ALL" || !form.conferenceIds.length || choicesReady.value) && (!invitationScopeChanged.value || !form.invitationCampaignIds.length || invitationChoicesReady.value));
+const hasBoardAccess = computed(() => selectedPermissions.value.has("live-board:view") || selectedPermissions.value.has("*"));
+const noBoardGrant = computed(() => scopeAvailable.value && externalAvailable.value && form.conferenceScopeMode === "ASSIGNED" &&
+  !form.conferenceIds.length && !form.externalBoardIds.length);
+const externalChanged = computed(() => scopeAvailable.value && externalAvailable.value && form.conferenceScopeMode === "ASSIGNED" &&
+  initialExternal.value !== externalKey());
+const canSave = computed(() => {
+  if (saving.value || (externalChanged.value && !externalReady.value)) return false;
+  if (!canManageRoles.value) return Boolean(form.id) && externalChanged.value;
+  return (!scopeChanged.value || form.conferenceScopeMode === "ALL" || !form.conferenceIds.length || choicesReady.value)
+    && (!invitationScopeChanged.value || !form.invitationCampaignIds.length || invitationChoicesReady.value);
+});
 const conferenceOptions = computed(() => {
   const items = conferences.value.map(item => ({ id: item.id, title: item.title, unavailable: false }));
   const ids = new Set(items.map(item => item.id));
@@ -133,13 +172,13 @@ const conferenceOptions = computed(() => {
 });
 
 onMounted(() => void load());
-onBeforeUnmount(() => { disposed = true; choicesRequest++; form.password = ""; });
+onBeforeUnmount(() => { disposed = true; choicesRequest++; externalRequest++; form.password = ""; });
 
 async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    roles.value = (await listRoles()).items;
+    roles.value = canManageRoles.value ? (await listRoles()).items : [];
     accounts.value = (await listAccounts()).items;
   } catch (cause) { loadError.value = cause instanceof Error ? cause.message : "账号加载失败，请重试"; }
   finally { loading.value = false; }
@@ -152,7 +191,7 @@ async function loadConferenceChoices() {
   choicesLoadedCount.value = 0;
   conferences.value = [];
   if (!hasPermission("conference:view")) {
-    choicesError.value = "当前账号无权读取会议列表，无法新增会议授权";
+    choicesError.value = "当前账号无权读取报名会议列表，无法新增报名会议授权";
     choicesLoading.value = false;
     return;
   }
@@ -178,6 +217,36 @@ async function loadConferenceChoices() {
   }
 }
 
+function externalKey() { return JSON.stringify([...new Set(form.externalBoardIds)].sort()); }
+
+function prepareExternalBoards(row?: AdminAccount) {
+  externalRequest++;
+  externalAvailable.value = !row || Array.isArray(row.externalBoardIds);
+  form.externalBoardIds = [...(row?.externalBoardIds ?? [])];
+  initialExternal.value = externalKey();
+  externalOptions.value = row?.externalBoards ?? [];
+  externalReady.value = false;
+  externalError.value = "";
+  if (scopeAvailable.value && externalAvailable.value && (canManageRoles.value || form.conferenceScopeMode === "ASSIGNED")) void loadExternalBoards();
+}
+
+async function loadExternalBoards() {
+  const request = ++externalRequest;
+  externalReady.value = false;
+  externalLoading.value = true;
+  externalError.value = "";
+  try {
+    const result = await listAccountExternalBoardOptions();
+    if (request !== externalRequest) return;
+    externalOptions.value = result.items;
+    externalReady.value = true;
+  } catch (cause) {
+    if (request === externalRequest) externalError.value = cause instanceof Error ? cause.message : "外部会议看板加载失败，请重试";
+  } finally {
+    if (request === externalRequest) externalLoading.value = false;
+  }
+}
+
 function openCreate() {
   const operator = roles.value.find(role => role.code === "CONFERENCE_OPERATOR" && role.enabled);
   Object.assign(form, { id: "", username: "", displayName: "", password: "", roleIds: operator ? [operator.id] : [], enabled: true, conferenceScopeMode: "ASSIGNED", conferenceIds: [], invitationCampaignIds: [] });
@@ -186,6 +255,7 @@ function openCreate() {
   existingInvitations.value = [];
   scopeAvailable.value = true;
   existingGrants.value = [];
+  prepareExternalBoards();
   saveError.value = "";
   dialogVisible.value = true;
   void loadConferenceChoices();
@@ -210,9 +280,10 @@ function openEdit(row: AdminAccount) {
   existingGrants.value = row.conferenceGrants ?? [];
   scopeAvailable.value = row.conferenceScopeMode !== undefined;
   initialScope.value = scopeKey();
+  prepareExternalBoards(row);
   saveError.value = "";
   dialogVisible.value = true;
-  void loadConferenceChoices();
+  if (canManageRoles.value) void loadConferenceChoices();
 }
 
 async function save() {
@@ -222,17 +293,19 @@ async function save() {
   saveError.value = "";
   try {
     if (scopeChanged.value && form.conferenceScopeMode === "ALL") {
-      const confirmed = await ElMessageBox.confirm("确认授权该账号访问全部会议，包括未来新增会议？", "全部会议授权", {
+      const confirmed = await ElMessageBox.confirm("确认将当前及未来新增的报名会议和外部会议看板全部纳入该账号的权限范围？", "全部会议授权", {
         type: "warning", confirmButtonText: "确认授权", cancelButtonText: "取消"
       }).then(() => true, () => false);
       if (!confirmed || disposed || !dialogVisible.value) return;
     }
-    const payload = {
+    const externalGrant = externalChanged.value ? { externalBoardIds: [...form.externalBoardIds] } : {};
+    const payload = canManageRoles.value ? {
+      ...externalGrant,
       username: form.username.trim(), displayName: form.displayName.trim() || null, password: form.password,
       roleIds: [...form.roleIds], enabled: form.enabled,
       ...(invitationScopeChanged.value ? { invitationCampaignIds: [...form.invitationCampaignIds] } : {}),
       ...(scopeChanged.value ? { conferenceScopeMode: form.conferenceScopeMode, conferenceIds: form.conferenceScopeMode === "ALL" ? [] : [...form.conferenceIds] } : {})
-    };
+    } : externalGrant;
     const request = form.id ? updateAccount(form.id, payload) : createAccount(payload);
     form.password = "";
     await request;
@@ -255,16 +328,22 @@ function invitationScopeText(row: AdminAccount) {
   if (row.invitationCampaignIds === undefined) return '邀请函范围待同步';
   return row.invitationCampaigns?.map(item => `${item.title}${item.conferenceId ? '' : '（外部）'}`).join('、') || (row.invitationCampaignIds.length ? `已授权 ${row.invitationCampaignIds.length} 场` : '未授权邀请函');
 }
+function externalScopeText(row: AdminAccount) {
+  if (!row.conferenceScopeMode || !row.externalBoardIds) return "外部看板范围待同步";
+  if (row.conferenceScopeMode === "ALL") return "全部外部会议看板";
+  return row.externalBoardIds.map(id => row.externalBoards?.find(item => item.id === id)?.title ?? id).join("、") || "未授权外部看板";
+}
 function conferenceScopeText(row: AdminAccount) {
   if (!row.conferenceScopeMode) return "会议范围待同步";
-  if (row.conferenceScopeMode === "ALL") return "全部会议";
+  if (row.conferenceScopeMode === "ALL") return "全部报名会议";
   const ids = row.conferenceIds ?? row.conferenceGrants?.map(grant => grant.conferenceId) ?? [];
-  if (!ids.length) return "未授权任何会议";
+  if (!ids.length) return "未授权报名会议";
   return ids.map(id => row.conferenceGrants?.find(grant => grant.conferenceId === id)?.conference.title ?? id).join("、");
 }
 </script>
 
 <style scoped>
+.board-help { line-height: 1.6; margin-top: 6px; font-size: 13px; color: var(--el-text-color-secondary); }
 .board-presets { color: var(--el-text-color-secondary); font-size: 13px; margin-block: 6px; }
 .board-presets > div { display: flex; gap: 6px; flex-wrap: wrap; }
 .board-presets :deep(.el-button) { margin-left: 0; }

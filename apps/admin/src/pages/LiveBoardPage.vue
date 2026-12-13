@@ -4,12 +4,20 @@
       <select
         aria-label="选择会议"
         :value="active?.id || ''"
-        :disabled="!conferences.length || dirty"
+        :title="configSummary || active?.title"
+        :disabled="!conferences.length || dirty || creating"
         @change="selectConference(($event.target as HTMLSelectElement).value)"
       >
         <option value="" disabled>选择会议</option>
-        <option v-for="item in conferences" :key="item.id" :value="item.id">{{ item.title }}</option>
+        <optgroup v-if="external.length" label="外部会议">
+          <option v-for="item in external" :key="item.id" :value="item.id">{{ item.title }}</option>
+        </optgroup>
+        <optgroup v-if="registrations.length" label="报名会议">
+          <option v-for="item in registrations" :key="item.id" :value="item.id">{{ item.title }}</option>
+        </optgroup>
       </select>
+      <button v-if="canCreate" type="button" :disabled="loading || dirty || creating" @click="createDialog?.showModal()">新建外部会议</button>
+      <button v-if="active && ready" type="button" @click="copyLink">复制链接</button>
       <span class="board-state" role="status" :class="{ warn: offline || dirty, failed: saveError || accessLost }">
         {{ status }}
       </span>
@@ -26,6 +34,32 @@
       </details>
     </div>
     <div v-else-if="offline" class="board-error" role="alert">暂时无法同步，当前画面可能已过时，正在自动重连。</div>
+
+    <dialog v-if="canCreate" ref="createDialog" class="board-create" aria-labelledby="create-title" @cancel.prevent="closeCreate">
+      <form @submit.prevent="submitCreate">
+        <h2 id="create-title">新建外部会议</h2>
+        <p>仅创建现场看板，不会新增报名会议。可先导入配置，或创建后再编辑议程。</p>
+        <label for="board-title">外部会议名称</label>
+        <input id="board-title" v-model="externalTitle" type="text" maxlength="160" required autofocus
+          placeholder="输入会议名称或导入配置自动填写" :disabled="creating || reading" />
+        <div class="board-import">
+          <input ref="configPicker" type="file" hidden accept=".json,application/json" @change="pickConfig" />
+          <button type="button" :disabled="creating || reading" @click="configPicker?.click()">导入本地配置</button>
+          <button v-if="imported || fileError" type="button" :disabled="creating || reading" @click="clearImport">移除配置</button>
+          <span v-else>JSON 文件，最大 8 MB</span>
+        </div>
+        <p v-if="reading" role="status">正在读取本地配置…</p>
+        <p v-else-if="imported" class="board-preview" role="status"><strong>{{ imported.name }}</strong><br />{{ imported.counts }}</p>
+        <p v-if="fileError || createError" class="create-error" role="alert">{{ fileError || createError }}</p>
+        <footer>
+          <button type="button" :disabled="creating" @click="closeCreate">取消</button>
+          <button type="submit" class="create-submit"
+            :disabled="creating || reading || dirty || !!fileError || !externalTitle.trim()">
+            {{ creating ? "正在创建…" : "创建并打开" }}
+          </button>
+        </footer>
+      </form>
+    </dialog>
 
     <iframe
       v-if="initial"
@@ -49,10 +83,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElMessage } from "element-plus";
 import boardDocument from "../live-board/document";
-import { routeQuery } from "../router";
+import { useAdminSession } from "../stores/admin-session";
 import { getAdminToken } from "../services/api";
 import {
   BoardRequestError, boardAreas, getBoardSnapshot, listBoardConferences, saveBoardArea,
+  createExternalBoard, describeBoardConfig, readBoardConfig,
   type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
 } from "../services/live-board";
 
@@ -80,6 +115,104 @@ const status = computed(() => {
   return loading.value || initial.value ? "正在连接" : "未连接";
 });
 
+const { admin, hasPermission } = useAdminSession();
+const canCreate = computed(() => !accessLost.value && admin.value?.conferenceScopeMode === "ALL" && hasPermission("live-board:direct"));
+const external = computed(() => conferences.value.filter(item => item.id.startsWith("external:")));
+const registrations = computed(() => conferences.value.filter(item => !item.id.startsWith("external:")));
+const configSummary = ref("");
+const createDialog = ref<HTMLDialogElement>();
+const configPicker = ref<HTMLInputElement>();
+const externalTitle = ref("");
+const imported = shallowRef<Awaited<ReturnType<typeof readBoardConfig>>>();
+const fileError = ref("");
+const createError = ref("");
+const creating = ref(false);
+const reading = ref(false);
+let fileRevision = 0;
+
+function clearImport() {
+  fileRevision++;
+  reading.value = false;
+  imported.value = undefined;
+  createError.value = fileError.value = "";
+}
+
+function closeCreate() {
+  if (creating.value) return;
+  createDialog.value?.close();
+  clearImport();
+  externalTitle.value = "";
+}
+
+async function pickConfig(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || creating.value) return;
+  clearImport();
+  const revision = fileRevision;
+  reading.value = true;
+  try {
+    const result = await readBoardConfig(file);
+    if (fileRevision !== revision) return;
+    imported.value = result;
+    externalTitle.value = result.name;
+  } catch (error) {
+    if (fileRevision !== revision) return;
+    fileError.value = error instanceof SyntaxError ? "JSON 文件格式错误，请重新导出。" :
+      error instanceof Error ? error.message : "未能读取会议配置。";
+  } finally {
+    if (fileRevision === revision) reading.value = false;
+  }
+}
+
+async function submitCreate() {
+  if (!canCreate.value || creating.value || reading.value || dirty.value || fileError.value) return;
+  const title = externalTitle.value.trim();
+  if (!title || title.length > 160) {
+    createError.value = "请输入 1 至 160 字的外部会议名称。";
+    return;
+  }
+  const run = generation.value;
+  creating.value = true;
+  createError.value = "";
+  try {
+    const meeting = await createExternalBoard(title, imported.value?.config);
+    if (run !== generation.value) return;
+    conferences.value = [meeting, ...conferences.value];
+    creating.value = false;
+    closeCreate();
+    void selectConference(meeting.id);
+  } catch (error) {
+    if (run !== generation.value || isDenied(error)) return;
+    createError.value = error instanceof BoardRequestError && error.status < 500
+      ? error.message : "未能确认创建结果，请先刷新会议列表，核对是否已创建。";
+  } finally {
+    creating.value = false;
+  }
+}
+
+function showSummary(config: unknown) {
+  configSummary.value = config ? describeBoardConfig(config).summary : "";
+}
+
+function boardHash(id: string) {
+  return "#/live-board?" + new URLSearchParams({ conferenceId: id });
+}
+
+async function copyLink() {
+  if (!active.value) return;
+  const versionTag = new URLSearchParams(location.search).get("v");
+  const versionQuery = versionTag && /^[a-zA-Z0-9_.-]{1,64}$/.test(versionTag) ? "?v=" + versionTag : "";
+  const link = location.origin + location.pathname + versionQuery + boardHash(active.value.id);
+  try {
+    await navigator.clipboard.writeText(link);
+    ElMessage.success("会议链接已复制，仅授权账号可打开");
+  } catch {
+    window.prompt("复制本场看板链接，仅授权账号可打开", link);
+  }
+}
+
 const permissionFor = { config: "direct", timing: "time", notes: "notes" } as const;
 const versions: BoardVersions = { configVersion: 0, timingVersion: 0, notesVersion: 0 };
 const accountToken = getAdminToken();
@@ -103,6 +236,7 @@ function resetBoard() {
   window.clearTimeout(saveTimer);
   window.clearTimeout(readyTimer);
   initial.value = undefined;
+  configSummary.value = "";
   active.value = undefined;
   ready.value = offline.value = dirty.value = polling = false;
   sending = undefined;
@@ -111,6 +245,8 @@ function resetBoard() {
 }
 
 function stopAccess() {
+  creating.value = false;
+  closeCreate();
   resetBoard();
   conferences.value = [];
   accessLost.value = true;
@@ -131,7 +267,7 @@ function refreshAccount() {
 }
 
 async function loadConferences() {
-  const preferred = active.value?.id || routeQuery.value.conferenceId;
+  const preferred = new URLSearchParams(location.hash.split("?")[1]).get("conferenceId");
   resetBoard();
   const run = generation.value;
   conferences.value = [];
@@ -141,10 +277,13 @@ async function loadConferences() {
     const options = await listBoardConferences();
     if (run !== generation.value) return;
     conferences.value = options;
-    const target = options.find(c => c.id === preferred) ?? (options.length === 1 ? options[0] : undefined);
+    const target = preferred !== null ? options.find(c => c.id === preferred)
+      : options.length === 1 ? options[0] : undefined;
     if (target) return selectConference(target.id);
     loading.value = false;
-    message.value = options.length ? "请在上方选择本次会议" : "尚未分配可查看的会议，请联系管理员。";
+    message.value = preferred !== null ? "链接中的会议不存在或当前账号未获授权。"
+      : options.length ? "请在上方选择本次会议"
+      : canCreate.value ? "还没有会议，可在上方新建外部会议。" : "尚未分配可查看的会议，请联系管理员。";
   } catch (error) {
     if (run !== generation.value || isDenied(error)) return;
     loading.value = false;
@@ -154,7 +293,8 @@ async function loadConferences() {
 
 async function selectConference(id: string) {
   const conference = conferences.value.find(item => item.id === id);
-  if (!conference || dirty.value) return;
+  if (!conference || dirty.value || creating.value) return;
+  history.replaceState(history.state, "", boardHash(id));
   resetBoard();
   const run = generation.value;
   active.value = conference;
@@ -166,6 +306,7 @@ async function selectConference(id: string) {
     if (!validPermissions(snapshot.permissions)) return stopAccess();
     for (const area of boardAreas) versions[`${area}Version`] = snapshot[`${area}Version`];
     receivedAt = performance.now();
+    showSummary(snapshot.config);
     initial.value = snapshot;
     readyTimer = window.setTimeout(() => {
       if (run !== generation.value || ready.value) return;
@@ -229,6 +370,7 @@ async function writeNext() {
     if (run !== generation.value) return;
     if (!Number.isInteger(result.version) || result.version <= versions[key]) throw new Error();
     versions[key] = result.version;
+    if (area === "config") showSummary(item.data);
   } catch (error) {
     if (run !== generation.value || isDenied(error)) return;
     if (!queued.has(area)) queued.set(area, item);
@@ -271,7 +413,7 @@ async function poll() {
     if (rights.some(key => permissions[key] && !result.permissions[key])) return stopAccess();
     // Enabling a board can grant a waiting operator access. Reload every area before showing it.
     if (rights.some(key => !permissions[key] && result.permissions[key])) {
-      if (!dirty.value) void selectConference(active.value.id);
+      if (!dirty.value && !creating.value) void selectConference(active.value.id);
       return;
     }
     offline.value = false;
@@ -286,6 +428,7 @@ async function poll() {
         versions[key] = result[key];
       }
     }
+    if ("config" in result) showSummary(result.config);
     frame.value?.contentWindow?.postMessage({ type: "update", snapshot: result }, "*");
   } catch (error) {
     if (run === generation.value && !isDenied(error)) offline.value = true;
@@ -316,7 +459,7 @@ function beforeLogout(event: MouseEvent) {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!dirty.value) return;
+  if (!dirty.value && !creating.value) return;
   void writeNext();
   event.preventDefault();
   event.returnValue = true;
@@ -324,8 +467,13 @@ function beforeUnload(event: BeforeUnloadEvent) {
 
 // The admin app uses a hash router, so a menu change does not fire beforeunload.
 function beforeRouteChange(event: HashChangeEvent) {
-  if (!dirty.value) return;
-  if (saveError.value && window.confirm("放弃未保存的修改并离开现场看板？")) return;
+  if ((!dirty.value && !creating.value) || (saveError.value && window.confirm("放弃未保存的修改并离开现场看板？"))) {
+    if (location.hash.split("?")[0] === "#/live-board") {
+      closeCreate();
+      void loadConferences();
+    }
+    return;
+  }
   event.stopImmediatePropagation();
   history.replaceState(history.state, "", event.oldURL);
   void writeNext();
@@ -370,6 +518,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("fullscreenchange", onFullChange);
   window.clearInterval(pollTimer);
   resetBoard();
+  clearImport();
 });
 </script>
 
@@ -438,7 +587,36 @@ onBeforeUnmount(() => {
 .board-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; }
 .live-board iframe { display: block; width: 100%; min-height: 0; flex: 1; border: 0; }
 .live-board iframe[inert] { pointer-events: none; opacity: .74; }
+.live-board button:disabled { opacity: .55; cursor: not-allowed; }
+.board-create {
+  width: min(460px, calc(100% - 24px));
+  max-height: 90dvh;
+  padding: 24px;
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 14px 50px #14263826;
+}
+.board-create::backdrop { background: #15212e66; }
+.board-create h2 { font-size: 20px; margin: 0; }
+.board-create p, .board-import span { color: #526071; font-size: 14px; line-height: 1.6; }
+.board-create label { display: block; margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.board-create input[type="text"] {
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #bac6d2;
+  border-radius: 6px;
+  font: inherit;
+}
+.board-create footer, .board-import { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.board-create footer { justify-content: flex-end; margin-top: 24px; }
+.board-create .create-submit { color: white; background: #14583e; border-color: #14583e; }
+.board-create .create-submit:hover { background: #104331; }
+.board-create .board-preview { background: #ecf7f1; color: #14583e; padding: 12px; border-radius: 6px; overflow-wrap: anywhere; }
+.board-create .create-error { color: #ac2937; }
 @media (max-width: 640px) {
+  .board-bar { flex-wrap: wrap; }
+  .board-bar select { flex-basis: calc(100% - 120px); }
   .board-bar, .board-error { padding: 5px; gap: 6px; }
   .board-bar select, .live-board button { height: 38px; padding: 0 6px; font-size: 13px; }
   .board-state { font-size: 12px; gap: 4px; }

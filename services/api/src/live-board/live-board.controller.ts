@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { AdminJwtAuthGuard } from "../admin/admin-jwt-auth.guard";
 import { AdminPermissionGuard } from "../admin/admin-permission.guard";
 import { AllowConferenceScopedAdmin } from "../admin/conference-scope";
@@ -18,6 +18,12 @@ export class LiveBoardController {
   @Get()
   async list(@Req() request: RequestWithCurrentAdmin) {
     return ok(await this.service.list(request.currentAdmin!));
+  }
+
+  @Post("external")
+  @RequireAdminPermissions("live-board:view", "live-board:direct")
+  async createExternal(@Body() body: unknown, @Req() request: RequestWithCurrentAdmin) {
+    return ok(await this.service.createExternal(body, request.currentAdmin!));
   }
 
   @Get(":conferenceId")

@@ -22,14 +22,14 @@ export class BoardRequestError extends Error {
 }
 
 // Keep the HTTP status so loss of access, version conflicts and timeouts have different recovery paths.
-async function request<T>(path: string, body?: object): Promise<T> {
+async function request<T>(path: string, body?: object, method: "GET" | "PATCH" | "POST" = body ? "PATCH" : "GET"): Promise<T> {
   const token = getAdminToken();
   if (!token) throw new BoardRequestError(401, "请重新登录");
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), body || !path.includes("?") ? 30000 : 10000);
   try {
     const response = await fetch(`${API_BASE_URL}/admin/live-board${path}`, {
-      method: body ? "PATCH" : "GET",
+      method,
       headers: {
         Authorization: `Bearer ${token}`,
         ...(body && { "Content-Type": "application/json" })
@@ -58,4 +58,56 @@ export function getBoardSnapshot(id: string, versions?: BoardVersions) {
 
 export function saveBoardArea(id: string, area: BoardArea, version: number, data: object) {
   return request<{ version: number; serverTime: number }>(`/${encodeURIComponent(id)}`, { area, version, data });
+}
+
+export function createExternalBoard(title: string, config?: object) {
+  return request<BoardConference>("/external", { title, config }, "POST");
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function describeBoardConfig(config: unknown) {
+  if (!isObject(config) || typeof config.name !== "string" || !config.name.trim()) {
+    throw new Error("配置缺少会议名称。");
+  }
+  if (!Array.isArray(config.sessions) || !config.sessions.length || config.sessions.length > 500) {
+    throw new Error("请检查配置中的场次列表。");
+  }
+  const portraits = isObject(config.assets) ? config.assets.portraits : undefined;
+  const pictures = new Set<string>();
+  function addPhoto(value: unknown) {
+    if (!value || value === "none") return;
+    if (typeof value !== "string" || !value.startsWith("data:image/")) throw new Error("配置中的嘉宾照片无效。");
+    pictures.add(value);
+  }
+  if (isObject(portraits)) Object.values(portraits).forEach(addPhoto);
+  let count = 0;
+  for (const session of config.sessions) {
+    if (!isObject(session) || !Array.isArray(session.items) || !session.items.length) {
+      throw new Error("每个场次都需要至少一个环节。");
+    }
+    for (const item of session.items) {
+      if (!isObject(item) || typeof item.title !== "string" || !item.title.trim()) {
+        throw new Error("请检查配置中的环节标题。");
+      }
+      addPhoto(item.photo);
+      count++;
+    }
+  }
+  const name = config.name.trim();
+  const counts = `${config.sessions.length} 个场次 · ${count} 个环节 · ${pictures.size} 张照片`;
+  return { name, counts, summary: name + " · " + counts, config };
+}
+
+export async function readBoardConfig(file: File) {
+  if (!/\.json$/i.test(file.name)) throw new Error("请选择从看板导出的 JSON 文件。");
+  if (file.size > 8_000_000) throw new Error("文件超过 8 MB，请减少图片后重试。");
+  const input: unknown = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
+  if (!isObject(input) || input.version !== 1 || !isObject(input.cfg)) {
+    throw new Error("无法识别配置，请选择从看板导出的版本 1 JSON 文件。");
+  }
+  if (new Blob([JSON.stringify(input.cfg)]).size > 7_500_000) throw new Error("配置超过 7.5 MB，请减少图片后重试。");
+  return describeBoardConfig(input.cfg);
 }
