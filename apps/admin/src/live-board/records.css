@@ -1,0 +1,114 @@
+#mini:has(.rec-panel) {
+  width: min(1000px, 95vw);
+}
+#miniForm:has(.rec-panel) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#miniForm:has(.rec-panel) #miniErr:empty {
+  display: none;
+}
+.rec-panel {
+  display: grid;
+  gap: 13px;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.rec-panel .stretch {
+  flex-basis: 180px;
+}
+.rec-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 24px;
+  color: var(--muted);
+  padding: 11px 14px;
+  background: var(--soft);
+  border-radius: 9px;
+  font-size: 14px;
+}
+.rec-totals b {
+  color: var(--brand);
+  margin-left: 4px;
+}
+.rec-panel ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 48dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.rec-panel ol:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.rec-panel li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(105px, 1fr)) minmax(96px, 1fr);
+  gap: 9px;
+  padding: 12px 5px;
+  font-size: 14px;
+}
+.rec-panel li + li {
+  border-top: 1px solid var(--line);
+}
+.rec-panel li > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rec-result {
+  color: var(--brand);
+  text-align: right;
+}
+.rec-result.rec-over {
+  color: var(--accent);
+}
+@media (max-width: 930px) {
+  .rec-panel li {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+  }
+  .rec-panel .rec-who {
+    grid-column: 1/-2;
+  }
+  .rec-panel .rec-result {
+    grid-area: 1/-2/2/-1;
+  }
+}
+@media (max-width: 590px) {
+  #miniForm:has(.rec-panel) {
+    padding: 16px;
+    gap: 9px;
+  }
+  .rec-panel,
+  .rec-totals {
+    gap: 8px;
+  }
+  .rec-panel li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 2px;
+  }
+  .rec-panel .rec-who {
+    grid-column: 1/-1;
+    padding-bottom: 3px;
+  }
+  .rec-panel .rec-result {
+    grid-area: auto;
+    grid-column: 1/-1;
+    text-align: left;
+  }
+  .rec-totals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 13px;
+    padding: 9px;
+  }
+  .rec-panel ol {
+    max-height: 43dvh;
+  }
+}

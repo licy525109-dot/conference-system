@@ -4,13 +4,33 @@ import { AuditAction, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma.service";
 import { ADMIN_PERMISSION_CODES, ADMIN_PERMISSIONS, SUPER_ADMIN_ROLE_CODE } from "./admin-permissions";
 import { CurrentAdmin } from "./current-admin";
-import { SCOPED_ADMIN_PERMISSIONS } from "./conference-scope";
+import { SCOPED_ADMIN_PERMISSIONS, SCOPED_LIVE_BOARD_PERMISSIONS } from "./conference-scope";
+
+const LIVE_BOARD_ROLES = [
+  { code: "LIVE_BOARD_HOST", name: "现场看板 · 主持人", description: "查看授权会议的看板与主持手卡", permissions: ["live-board:view"] },
+  { code: "LIVE_BOARD_TIME", name: "现场看板 · 计时举牌", description: "查看授权会议的看板并控制计时", permissions: ["live-board:view", "live-board:time"] },
+  { code: "LIVE_BOARD_NOTES", name: "现场看板 · 金句编辑", description: "查看授权会议的看板并编辑金句", permissions: ["live-board:view", "live-board:notes"] },
+  { code: "LIVE_BOARD_DIRECT", name: "现场看板 · 导演台", description: "管理授权会议的看板、计时和金句", permissions: ["live-board:view", "live-board:direct"] }
+];
 
 @Injectable()
 export class AdminAccessService {
   constructor(private readonly prisma: PrismaService) {}
 
+  // Polling the board must still read current account and role grants on every request.
+  // Only coalesce synchronization of the static permission catalogue and built-in definitions.
+  private catalogSync?: Promise<void>;
+  private refreshCatalogAt = 0;
+
   async ensureBuiltInAccess(): Promise<void> {
+    if (Date.now() < this.refreshCatalogAt) return;
+    this.catalogSync ??= this.syncBuiltInAccess()
+      .then(() => { this.refreshCatalogAt = Date.now() + 5 * 60_000; })
+      .finally(() => { this.catalogSync = undefined; });
+    return this.catalogSync;
+  }
+
+  private async syncBuiltInAccess(): Promise<void> {
     const prismaAny = this.prisma as PrismaService & {
       permission?: unknown;
       role?: unknown;
@@ -84,6 +104,15 @@ export class AdminAccessService {
       permissions: { create: invitationPermissions.map(permission => ({ permissionId: permission.id })) }
     } });
 
+    for (const { code, name, description, permissions: codes } of LIVE_BOARD_ROLES) {
+      const grants = await this.prisma.permission.findMany({ where: { code: { in: codes } }, select: { id: true } });
+      // Never modify an existing role with the same code or assign an account during sync.
+      await this.prisma.role.upsert({
+        where: { code }, update: {},
+        create: { code, name, description, enabled: true, system: true,
+          permissions: { create: grants.map(permission => ({ permissionId: permission.id })) } }
+      });
+    }
   }
 
   async getAdminPermissions(adminUserId: string): Promise<string[]> {
@@ -284,6 +313,20 @@ export class AdminAccessService {
     return ok({ items: items.map(formatRole) });
   }
 
+  private async rolePermissionIds(input: unknown): Promise<string[]> {
+    const ids = new Set(readStringArray(input));
+    if (!ids.size) return [];
+    const board = await this.prisma.permission.findMany({
+      where: { code: { in: SCOPED_LIVE_BOARD_PERMISSIONS } }, select: { id: true, code: true }
+    });
+    if (board.some(p => ids.has(p.id))) {
+      const view = board.find(p => p.code === "live-board:view");
+      if (!view) throw new BadRequestException("看板权限未初始化，请稍后重试");
+      ids.add(view.id);
+    }
+    return [...ids];
+  }
+
   async createRole(input: unknown, admin: CurrentAdmin): Promise<unknown> {
     await this.ensureBuiltInAccess();
     const body = readObject(input);
@@ -291,7 +334,7 @@ export class AdminAccessService {
     const name = readRequiredString(body, "name");
     const description = readOptionalString(body, "description");
     const enabled = readOptionalBoolean(body, "enabled") ?? true;
-    const permissionIds = readStringArray(body.permissionIds);
+    const permissionIds = await this.rolePermissionIds(body.permissionIds);
     const role = await catchUniqueConstraint(
       this.prisma.role.create({
         data: {
@@ -315,11 +358,14 @@ export class AdminAccessService {
   async updateRole(id: string, input: unknown, admin: CurrentAdmin): Promise<unknown> {
     await this.ensureBuiltInAccess();
     const body = readObject(input);
-    const permissionIds = typeof body.permissionIds === "undefined" ? undefined : readStringArray(body.permissionIds);
+    const permissionIds = typeof body.permissionIds === "undefined" ? undefined : await this.rolePermissionIds(body.permissionIds);
     const role = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.role.findUnique({ where: { id }, select: { id: true, system: true, code: true } });
       if (!existing) {
         throw new NotFoundException("Role not found");
+      }
+      if (existing.system && LIVE_BOARD_ROLES.some(role => role.code === existing.code)) {
+        throw new BadRequestException("内置看板岗位的权限固定，需要组合权限请创建自定义角色");
       }
       if (existing.system && (typeof body.code !== "undefined" || typeof body.enabled !== "undefined")) {
         throw new BadRequestException("系统角色不允许修改编码或停用");

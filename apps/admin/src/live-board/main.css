@@ -1,0 +1,649 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --base: #14583e;
+  --accentRaw: #bd2c63;
+  --size: 1;
+  --paper: oklch(97.5% 0.005 160);
+  --surface: oklch(100% 0 0);
+  --ink: oklch(26% 0.023 167);
+  --muted: oklch(49% 0.014 165);
+  --line: oklch(91.7% 0.009 160);
+  --brand: oklch(from var(--base) clamp(0.28, l, 0.48) c h);
+  --accent: oklch(from var(--accentRaw) clamp(0.34, l, 0.53) c h);
+  --soft: color-mix(in srgb, var(--brand) 7%, var(--surface));
+  --blush: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --onbrand: #fcfff8;
+  --stage: oklch(from var(--base) clamp(0.24, l, 0.39) c h);
+  --radius: 16px;
+  --gap: 18px;
+  color-scheme: light;
+}
+:root.night {
+  --paper: oklch(17% 0.013 172);
+  --line: oklch(34% 0.016 165);
+  --surface: oklch(23% 0.018 169);
+  --ink: oklch(95% 0.014 152);
+  --muted: oklch(75% 0.02 155);
+  --brand: oklch(from var(--base) 0.82 min(c, 0.13) h);
+  --accent: oklch(from var(--accentRaw) 0.8 min(c, 0.15) h);
+  --onbrand: #11241e;
+  --soft: color-mix(in srgb, var(--brand) 11%, var(--surface));
+  color-scheme: dark;
+}
+body,
+button,
+input,
+select,
+textarea {
+  font:
+    15px/1.48 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+body {
+  background: var(--paper);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 19px;
+}
+h3 {
+  font-size: 17px;
+}
+small,
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+button,
+.fileBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 37px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-weight: 550;
+  font-size: 14px;
+  padding: 7px 13px;
+  transition:
+    background 0.16s,
+    color 0.16s;
+  cursor: pointer;
+  background: var(--surface);
+  line-height: 1.45;
+}
+button:hover:not(:disabled),
+.fileBtn:hover {
+  background: var(--soft);
+  color: var(--brand);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+.control:focus-within,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--brand);
+  color: var(--onbrand);
+  border-color: transparent;
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand) 82%, var(--ink));
+  color: var(--onbrand);
+}
+button.square {
+  min-height: 35px;
+  min-width: 35px;
+  padding: 5px;
+  font-size: 18px;
+}
+button.link {
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 13px;
+  min-height: 28px;
+  padding: 3px 5px;
+}
+input,
+select,
+textarea {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+  accent-color: var(--brand);
+}
+textarea {
+  resize: vertical;
+}
+input[type="checkbox"] {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+}
+input[type="range"] {
+  padding: 0;
+  cursor: pointer;
+}
+svg {
+  flex-shrink: 0;
+}
+[hidden] {
+  display: none !important;
+}
+.frame {
+  width: min(94%, 1680px);
+  margin: auto;
+}
+.row,
+.top,
+.bar,
+.timeZone,
+.venueBar,
+.place,
+.tools,
+.identity,
+.control,
+.heroTitle,
+.stageBanner,
+.ticker,
+.when,
+.checks,
+.ppt,
+.summary,
+.nextBody,
+.cfgHead,
+.cfgFoot,
+.fieldCheck,
+.previewName {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+.stretch,
+.spacer,
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.cfgTab {
+  position: relative;
+  background: none;
+  border: 0;
+  padding: 15px 3px;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.cfgTab[aria-pressed="true"] {
+  color: var(--brand);
+  font-weight: 650;
+}
+.cfgTab[aria-pressed="true"]:after {
+  position: absolute;
+  content: "";
+  inset: auto 0 0;
+  background: var(--brand);
+  height: 3px;
+  border-radius: 3px;
+}
+.cfgTab:hover:not(:disabled) {
+  background: none;
+}
+.cfgTab {
+  flex: none;
+}
+#cfgNav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+#cfgNav .cfgTab:focus-visible {
+  outline-offset: -3px;
+}
+.box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+  overflow: hidden;
+}
+.left {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: var(--gap);
+  min-width: 0;
+}
+.stage {
+  position: relative;
+  background: var(--stage);
+  color: #fffcf4;
+  isolation: isolate;
+  overflow: hidden;
+}
+.backArt {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 49%;
+  overflow: hidden;
+  opacity: var(--opacity);
+  mask-image: linear-gradient(90deg, transparent, #111 43%, #111);
+}
+.backArt:before {
+  content: "";
+  display: block;
+  position: absolute;
+  inset: 0;
+  background: var(--artURL) center 61% / auto 400% no-repeat;
+  mask-image: linear-gradient(transparent 1%, #111 22%, #111 84%, transparent 100%);
+}
+.backArt {
+  background: linear-gradient(to bottom, transparent, #0c6537 29%, #0e6634 80%, transparent);
+}
+.own-art .backArt {
+  width: 78%;
+  background: transparent;
+  mask-image: linear-gradient(90deg, transparent, #111);
+}
+.own-art .backArt:before {
+  background-size: cover;
+  background-position: center;
+  mask-image: none;
+}
+.no-art .backArt {
+  display: none;
+}
+.follow,
+.brief,
+.rehearsal,
+.notebook {
+  padding: 20px 25px;
+}
+.nextHeading strong,
+.brief strong {
+  font-size: 1.1em;
+  color: var(--brand);
+}
+#forecast {
+  font-size: 0.94em;
+  color: var(--muted);
+}
+.nextBody {
+  gap: 15px;
+  margin: 12px 0 0;
+}
+.nextName {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nextName b {
+  font-size: 1.2em;
+}
+.nextTitle {
+  font-size: 1em;
+  margin-top: 3px;
+}
+.checks {
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.checks label,
+.fieldCheck {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 14px;
+}
+.checks label:has(:checked) {
+  color: var(--brand);
+}
+.brief p,
+.follow p {
+  margin-top: 9px;
+  white-space: pre-wrap;
+}
+.brief h3 {
+  margin: 10px 0;
+  font-size: 1.35em;
+}
+.brief .bill {
+  font-size: 2.3em;
+  color: var(--accent);
+}
+.rehearsal {
+  padding-block: 15px;
+}
+.rehearsal .row + .row {
+  margin-top: 10px;
+}
+.rehearsal b {
+  font-size: 14px;
+}
+.rehearsal button {
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: 13px;
+}
+.rehearsal input {
+  flex: 1;
+}
+.rehearsal #played {
+  font-size: 14px;
+}
+.notebook {
+  display: grid;
+  gap: 14px;
+}
+.notebook label,
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 520;
+  min-width: 0;
+}
+.notebook select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.quoteLine {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  margin-bottom: 5px;
+}
+.statusBar {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  justify-content: space-between;
+  padding: 16px 0 32px;
+}
+
+dialog {
+  border: 1px solid var(--line);
+  padding: 0;
+  color: var(--ink);
+  border-radius: 17px;
+  background: var(--surface);
+  box-shadow: 0 28px 90px #13231b33;
+  overflow: hidden;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog::backdrop {
+  background: #111c1977;
+}
+#config {
+  width: min(1100px, 96vw);
+  max-width: 96vw;
+  max-height: 96dvh;
+}
+#configForm {
+  display: flex;
+  flex-direction: column;
+  max-height: 94dvh;
+}
+.cfgHead,
+.cfgFoot {
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 10px;
+}
+.cfgFoot {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.cfgFoot button {
+  flex-shrink: 0;
+}
+#cfgError,
+#miniErr {
+  color: var(--accent);
+  font-size: 13px;
+  overflow: auto;
+  max-height: 60px;
+}
+.cfgHead {
+  padding-block: 0;
+}
+.cfgHead .row {
+  gap: 22px;
+  overflow: auto;
+}
+.cfgHead .square {
+  border: 0;
+  font-size: 24px;
+}
+.cfgTab {
+  white-space: nowrap;
+}
+#cfgContent {
+  height: min(72dvh, 740px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cfgFoot .primary {
+  min-width: 105px;
+}
+.lookGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.18fr;
+  gap: 36px;
+  padding: 25px 32px;
+}
+.columns {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  min-width: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.narrow {
+  max-width: 730px;
+  margin: auto;
+  padding: 32px 24px;
+}
+.narrow p {
+  line-height: 1.75;
+  color: var(--muted);
+}
+.preview {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.previewName {
+  padding: 13px 17px;
+}
+.previewName img {
+  max-width: 85px;
+  max-height: 27px;
+}
+.miniStage .stageBody {
+  padding: 17px;
+}
+.miniStage b {
+  font: 600 calc(49px * var(--size)) / 1.1 Arial;
+  letter-spacing: -0.04em;
+}
+.miniStage #previewTalk {
+  font-weight: 600;
+  font-size: calc(15px * var(--size));
+  max-width: 76%;
+  margin-bottom: 14px;
+}
+.fileBtn {
+  cursor: pointer;
+}
+.fileBtn input {
+  display: none;
+}
+.swatches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.swatches i {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.swatches button {
+  padding: 6px 11px;
+}
+.field input[type="color"] {
+  padding: 3px;
+  width: 74px;
+  height: 36px;
+}
+.fieldCheck {
+  cursor: pointer;
+}
+#mini {
+  width: min(425px, 93vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+#miniForm {
+  padding: 24px;
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+#miniForm p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+#notice {
+  position: fixed;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  width: max-content;
+  padding: 12px 20px;
+  background: var(--ink);
+  color: var(--surface);
+  border-radius: 10px;
+  z-index: 5;
+}
+
+@media (max-width: 960px) {
+  .lookGrid {
+    gap: 20px;
+    padding: 21px;
+  }
+}
+@media (max-width: 760px) {
+  .lookGrid {
+    grid-template-columns: 1fr;
+    padding: 15px;
+  }
+  .lookGrid .columns:last-child {
+    grid-row: 1;
+  }
+  .cfgHead {
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .cfgHead .row {
+    gap: 16px;
+  }
+  .cfgHead button.cfgTab {
+    font-size: 13px;
+    padding: 14px 0;
+  }
+  .cfgFoot {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 6px;
+  }
+  .cfgFoot button {
+    font-size: 13px;
+    padding: 7px 11px;
+  }
+  .cfgFoot .primary {
+    min-width: 78px;
+  }
+  #cfgError:not(:empty) {
+    flex-basis: 100%;
+  }
+  #config {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 14px;
+  }
+  #configForm {
+    max-height: 98dvh;
+  }
+  #cfgContent {
+    height: 79dvh;
+  }
+  .narrow {
+    padding: 22px 17px;
+  }
+  .cfgFoot {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .cfgFoot button {
+    min-height: 40px;
+  }
+  .field input,
+  .field textarea,
+  .notebook textarea {
+    font-size: 16px;
+  }
+}
+@media (max-width: 390px) {
+  .cfgFoot button {
+    padding-inline: 7px;
+  }
+  .cfgFoot button {
+    font-size: 12px;
+  }
+}

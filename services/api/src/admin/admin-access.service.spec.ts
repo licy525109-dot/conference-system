@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { pbkdf2Sync, randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 import { PrismaService } from "../prisma.service";
 import { AdminAccessService } from "./admin-access.service";
@@ -95,6 +95,74 @@ describe("AdminAccessService authorization hardening", () => {
     assert.equal(operatorCreates(), 1);
   });
 
+  it("seeds isolated board presets without adding them to existing accounts", async () => {
+    const { access, roles, operator } = roleFixture();
+    await access.ensureBuiltInAccess();
+    for (const [code, extra] of [
+      ["LIVE_BOARD_HOST", ""], ["LIVE_BOARD_DIRECT", "live-board:direct"],
+      ["LIVE_BOARD_TIME", "live-board:time"], ["LIVE_BOARD_NOTES", "live-board:notes"]
+    ]) {
+      const role = roles.get(code)!;
+      assert.deepEqual([...role.permissionIds].sort(), ["live-board:view", extra].filter(Boolean).sort());
+      await assert.rejects(access.updateRole(role.id, { permissionIds: ["conference:write"] }, roleEditor), /固定/);
+    }
+    assert.ok(![...operator().permissionIds].some(code => code.startsWith("live-board:")));
+    assert.ok(!(await access.getAdminPermissions("scoped-admin")).includes("live-board:view"));
+  });
+
+  it("does not take ownership of a pre-existing role when its code matches a board preset", async () => {
+    const { access, roles, prisma } = roleFixture();
+    await access.ensureBuiltInAccess();
+    const custom = roles.get("LIVE_BOARD_HOST")!;
+    custom.system = false;
+    custom.permissionIds = new Set(["conference:view"]);
+    await new AdminAccessService(prisma).ensureBuiltInAccess();
+    assert.equal(custom.system, false);
+    assert.deepEqual([...custom.permissionIds], ["conference:view"]);
+  });
+
+  it("adds board view to action grants and re-reads changed permissions for an assigned login", async context => {
+    const previous = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = randomBytes(32).toString("hex");
+    context.after(() => {
+      if (previous === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = previous;
+    });
+    const password = randomBytes(16).toString("hex");
+    const salt = randomBytes(16).toString("hex");
+    const { access, operator, prisma } = roleFixture("pbkdf2$sha512$1000$" + salt + "$" +
+      pbkdf2Sync(password, salt, 1000, 64, "sha512").toString("hex"));
+    const auth = new AdminAuthService(prisma, access);
+    await access.ensureBuiltInAccess();
+    await access.updateRole(operator().id, { permissionIds: ["live-board:time", "finance:view"] }, roleEditor);
+    const { data } = await auth.login({ username: "operator", password });
+    assert.equal(data.admin.conferenceScopeMode, "ASSIGNED");
+    assert.deepEqual(data.admin.conferenceIds, ["conference-owned"]);
+    assert.deepEqual(data.admin.permissions?.sort(), ["live-board:time", "live-board:view"]);
+    for (const code of ["live-board:direct", "live-board:notes"]) {
+      await access.updateRole(operator().id, { permissionIds: [code, code] }, roleEditor);
+      assert.deepEqual((await auth.getCurrentAdminFromToken(data.token)).permissions?.sort(), [code, "live-board:view"]);
+    }
+    await access.updateRole(operator().id, { permissionIds: [] }, roleEditor);
+    assert.deepEqual((await auth.getCurrentAdminFromToken(data.token)).permissions, []);
+  });
+
+  it("coalesces concurrent catalogue refreshes and retries failed synchronization", async () => {
+    const { access, prisma } = roleFixture();
+    let attempts = 0;
+    const upsert = prisma.permission.upsert;
+    Object.assign(prisma.permission, { upsert: async (args: Parameters<typeof upsert>[0]) => {
+      if (++attempts === 1) throw new Error("catalogue unavailable");
+      return upsert(args);
+    } });
+    await assert.rejects(access.ensureBuiltInAccess(), /unavailable/);
+    await Promise.all([access.ensureBuiltInAccess(), access.ensureBuiltInAccess()]);
+    const after = attempts;
+    await access.getAdminPermissions("scoped-admin");
+    assert.equal(attempts, after);
+    assert.ok(after > 1);
+  });
+
   it("preserves role permission revocation across repeated real token hydration", async () => {
     const { access, prisma, operator, operatorCreates } = roleFixture();
     await access.ensureBuiltInAccess();
@@ -156,7 +224,7 @@ type StoredRole = { id: string; code: string; name: string; description: string 
   system: boolean; enabled: boolean; createdAt: Date; updatedAt: Date; permissionIds: Set<string> };
 type RolePatch = Partial<Omit<StoredRole, "permissionIds">> & { permissions?: { create: Array<{ permissionId: string }> } };
 
-function roleFixture() {
+function roleFixture(passwordHash = "") {
   const roles = new Map<string, StoredRole>();
   const permissions = new Map<string, { id: string; code: string; name: string; group: string }>();
   let createdOperators = 0;
@@ -199,12 +267,12 @@ function roleFixture() {
       },
       deleteMany: async ({ where }: { where: { roleId: string } }) => { byId(where.roleId).permissionIds.clear(); return {}; }
     },
-    adminUser: { findUnique: async () => ({ id: "scoped-admin", username: "operator", displayName: null, enabled: true,
+    adminUser: { findUnique: async () => ({ id: "scoped-admin", passwordHash, username: "operator", displayName: null, enabled: true,
       conferenceScopeMode: "ASSIGNED", conferenceGrants: [{ conferenceId: "conference-owned" }],
       roles: [...roles.values()].filter(role => role.code === "CONFERENCE_OPERATOR" && role.enabled).map(role => ({ role: formatted(role) })) }) },
     auditLog: { create: async () => ({}) },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(db)
   };
   const prisma = db as unknown as PrismaService;
-  return { prisma, access: new AdminAccessService(prisma), operator: () => roles.get("CONFERENCE_OPERATOR")!, invitationEditor: () => roles.get("INVITATION_EDITOR")!, operatorCreates: () => createdOperators };
+  return { prisma, roles, access: new AdminAccessService(prisma), operator: () => roles.get("CONFERENCE_OPERATOR")!, invitationEditor: () => roles.get("INVITATION_EDITOR")!, operatorCreates: () => createdOperators };
 }

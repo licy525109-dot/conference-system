@@ -1,0 +1,222 @@
+.previewHint {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+#timeAlert {
+  --tone: var(--stage);
+  --glow: #d9ff97;
+  --txt: #fffef3;
+  margin: 0;
+  position: fixed;
+  inset: max(18px, 4vh, env(safe-area-inset-top)) auto auto 50%;
+  transform: translateX(-50%);
+  width: min(94vw, clamp(530px, 42vw, 850px));
+  z-index: 50;
+  color: var(--txt);
+  font-size: clamp(16px, 1.34vw, 27px);
+  line-height: 1.36;
+  text-align: left;
+  pointer-events: none;
+}
+#timeAlert[data-tone="near"] {
+  --tone: #fde6a1;
+  --glow: #863709;
+  --txt: #402704;
+}
+#timeAlert[data-tone="last"] {
+  --tone: #a13b13;
+  --glow: #ffedab;
+}
+#timeAlert[data-tone="due"] {
+  --tone: #8e184c;
+  --glow: #fff5ba;
+}
+#timeAlert[data-tone="over"] {
+  --tone: #ae1530;
+  --glow: #fff3c8;
+}
+.alertPanel {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  max-height: 92dvh;
+  border: 1px solid #ffffff4d;
+  padding: 1.1em 1.4em 0.95em;
+  background: var(--tone);
+  border-radius: 1.15em;
+  box-shadow:
+    0 22px 70px #081b1766,
+    0 3px 12px #11272028;
+  pointer-events: auto;
+  animation: appearCue 0.19s ease-out;
+}
+.alertWho,
+.alertMeta,
+.alertMeta span,
+.alertMessage {
+  display: flex;
+  align-items: center;
+}
+.alertWho {
+  gap: 0.7em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  padding-bottom: 0.82em;
+}
+.alertWho h2 {
+  font-size: 1.28em;
+  letter-spacing: 0.02em;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.alertWho p {
+  font-size: 0.82em;
+  margin-top: 0.26em;
+  opacity: 0.92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alertWho .portrait {
+  width: 2.95em;
+  height: 3.2em;
+  border: 1px solid #ffffffa8;
+}
+.alertWho button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 52%, transparent);
+  border-radius: 0.58em;
+  gap: 0.35em;
+  font-size: 0.85em;
+  padding: 0.42em 0.72em;
+  flex: none;
+  min-height: 39px;
+}
+.alertWho button:hover {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit;
+}
+.alertWho button:focus-visible {
+  outline: 2px solid currentColor;
+}
+.alertMessage {
+  padding: 0.31em 0 0.37em;
+  font-weight: 700;
+  gap: 0.29em;
+  justify-content: center;
+  font-size: 2em;
+  line-height: 1.14;
+  letter-spacing: 0.025em;
+  flex-wrap: wrap;
+}
+.alertMessage b {
+  font:
+    750 2.65em/1 Arial,
+    sans-serif;
+  letter-spacing: -0.045em;
+  color: var(--glow);
+}
+.alertMessage strong {
+  font-size: 2.1em;
+  color: var(--glow);
+  letter-spacing: 0.07em;
+}
+.alertMessage #overBy {
+  font-size: 2.05em;
+}
+.alertMeta {
+  font-size: 0.82em;
+  justify-content: space-between;
+  gap: 0.6em;
+  font-weight: 550;
+}
+.alertMeta span {
+  gap: 0.42em;
+}
+.alertLine {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--glow);
+  transform-origin: left;
+  animation: fadeCueLine var(--hold) linear forwards;
+}
+.alertReader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+@keyframes appearCue {
+  from {
+    transform: translateY(-10px);
+    opacity: 0.25;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes fadeCueLine {
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 580px) {
+  #timeAlert {
+    font-size: clamp(13px, 3.85vw, 17px);
+    top: max(12px, env(safe-area-inset-top));
+  }
+  .alertPanel {
+    padding: 0.95em 1.05em;
+    border-radius: 1em;
+  }
+  .alertWho .portrait {
+    width: 2.6em;
+    height: 2.88em;
+  }
+  .alertWho h2 {
+    font-size: 1.19em;
+  }
+  .alertMessage {
+    font-size: 1.56em;
+    padding: 0.5em 0;
+  }
+  .alertMessage #overBy {
+    font-size: 1.9em;
+  }
+  .alertWho button {
+    min-height: 37px;
+    padding: 0.43em 0.55em;
+    font-size: 0.9em;
+  }
+}
+@media (max-height: 430px) {
+  #timeAlert {
+    font-size: 13px;
+    top: 8px;
+  }
+  .alertPanel {
+    padding: 9px 15px;
+  }
+  .alertMessage {
+    font-size: 1.5em;
+  }
+  .alertWho {
+    padding-bottom: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alertPanel,
+  .alertLine {
+    animation: none;
+  }
+}

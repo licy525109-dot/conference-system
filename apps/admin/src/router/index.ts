@@ -11,6 +11,7 @@ const RegistrationDetailPage = defineAsyncComponent(() => import("../pages/regis
 const GuestSchedulesPage = defineAsyncComponent(() => import("../pages/guest-schedules/index.vue"));
 const InvitationsPage = defineAsyncComponent(() => import("../pages/invitations/index.vue"));
 const CertificatesPage = defineAsyncComponent(() => import("../pages/certificates/index.vue"));
+const LiveBoardPage = defineAsyncComponent(() => import("../pages/LiveBoardPage.vue"));
 const JudgingPage = defineAsyncComponent(() => import("../pages/judging/index.vue"));
 const ExternalCheckinPage = defineAsyncComponent(() => import("../pages/external-checkin/index.vue"));
 const CouponsPage = defineAsyncComponent(() => import("../pages/coupons/index.vue"));
@@ -62,6 +63,7 @@ export const routes: AdminRoute[] = [
   { path: "/mobile", title: "会务工作台", menuTitle: "手机工作台", group: "控制台", permission: "registration:view", component: MobileWorkspacePage },
   { path: "/notifications/paid-alerts", title: "管理员缴费提醒", menuTitle: "管理员缴费提醒", group: "通知中心", permission: "system:account", component: PaidAlertsPage },
   { path: "/conferences", title: "会议管理", menuTitle: "会议管理", group: "会议管理", description: "会议基础信息、上下架和配置入口", permission: "conference:view", component: ConferencesPage },
+  { path: "/live-board", title: "现场看板", menuTitle: "现场看板", group: "会议管理", description: "会议现场进度、主持手卡、计时举牌和金句编辑", permission: "live-board:view", component: LiveBoardPage },
   { path: "/judging", title: "赛课评审", menuTitle: "赛课评审", group: "会议管理", permission: "judging:view", component: JudgingPage },
   {
     path: "/conferences/config",
@@ -152,6 +154,12 @@ export function installHashRouter() {
   if (!window.location.hash) {
     navigateTo("/dashboard");
   }
+}
+
+export function replaceDashboardWithBoard() {
+  if (currentRoute.value.path !== "/dashboard") return;
+  window.history.replaceState(window.history.state, "", "#/live-board");
+  currentPath.value = "/live-board";
 }
 
 export function navigateTo(path: string, query?: Record<string, string | undefined>) {

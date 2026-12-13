@@ -1,0 +1,510 @@
+.ag-editor {
+  --ag-blend: color-mix(in srgb, var(--brand) 8%, var(--surface));
+  --ag-pad: 18px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  width: 100%;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.ag-editor * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.ag-editor [hidden] {
+  display: none !important;
+}
+.ag-editor .ag-btn,
+.ag-editor input:not([type="checkbox"]),
+.ag-editor textarea,
+.ag-editor select {
+  display: block;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 36px;
+  height: auto;
+  margin: 0;
+  padding: 7px 10px;
+  outline: none;
+  box-shadow: none;
+  width: 100%;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.ag-editor input[type="date"],
+.ag-editor input[type="time"] {
+  padding: 6px 8px;
+}
+.ag-editor textarea {
+  resize: vertical;
+  min-height: 60px;
+}
+.ag-editor select {
+  cursor: pointer;
+  padding-right: 22px;
+  text-overflow: ellipsis;
+}
+.ag-editor label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0;
+}
+.ag-editor label :is(input, textarea) {
+  font-size: 14px !important;
+}
+.ag-editor .ag-btn {
+  font-weight: 550;
+  font-size: 13px;
+  width: auto;
+  white-space: nowrap;
+  cursor: pointer;
+  min-height: 34px;
+  flex: none;
+  padding: 6px 11px;
+}
+.ag-editor .ag-btn:hover:not(:disabled) {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: var(--ag-blend);
+}
+.ag-editor .ag-main {
+  background: var(--brand);
+  color: var(--onbrand);
+  border-color: var(--brand);
+}
+.ag-editor .ag-danger,
+.ag-editor .ag-warn {
+  color: var(--accent);
+}
+.ag-editor .ag-danger:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.ag-editor :disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.ag-editor :is(input, select, textarea, button):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.ag-editor input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--brand);
+  cursor: pointer;
+  margin: 0;
+  padding: 0;
+}
+.ag-editor small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.ag-editor .ag-head {
+  padding: 14px var(--ag-pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 12px;
+}
+.ag-editor .ag-pick,
+.ag-editor .ag-meta,
+.ag-editor .ag-pair,
+.ag-editor .ag-guest,
+.ag-editor .ag-clock {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+.ag-editor .ag-pick {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.ag-editor .ag-pick select {
+  font-weight: 600;
+  font-size: 15px;
+}
+.ag-editor .ag-meta {
+  grid-template-columns: minmax(165px, 19%) minmax(0, 1.5fr) minmax(0, 1fr);
+}
+.ag-editor .ag-body {
+  display: grid;
+  grid-template-columns: 31% 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.ag-editor .ag-sidebar {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+}
+.ag-editor .ag-listhead,
+.ag-editor .ag-tools,
+.ag-editor .ag-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ag-editor .ag-listhead,
+.ag-editor .ag-tools {
+  padding: 12px var(--ag-pad);
+  border-bottom: 1px solid var(--line);
+}
+.ag-editor .ag-listhead {
+  background: var(--surface);
+}
+.ag-editor .ag-list,
+.ag-editor .ag-edit {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.ag-editor .ag-list {
+  padding: 8px;
+}
+.ag-editor .ag-item {
+  cursor: pointer;
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 11px 10px;
+  color: var(--ink);
+  font: inherit;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+  box-shadow: none;
+}
+.ag-editor .ag-item:hover {
+  background: var(--surface);
+}
+.ag-editor .ag-item[aria-current="true"] {
+  background: var(--ag-blend);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+}
+.ag-editor .ag-num {
+  font-size: 12px;
+  line-height: 22px;
+  border-radius: 6px;
+  width: 26px;
+  text-align: center;
+  flex: none;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
+}
+.ag-editor .ag-item[aria-current="true"] .ag-num {
+  background: var(--brand);
+  color: var(--onbrand);
+}
+.ag-editor .ag-title {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.ag-editor .ag-title b,
+.ag-editor .ag-title small,
+.ag-editor .ag-tools > b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.ag-editor .ag-times {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ag-editor .ag-times span,
+.ag-editor .ag-times strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.ag-editor .ag-times span {
+  color: var(--muted);
+}
+.ag-editor .ag-tools {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.ag-editor .ag-tools > div,
+.ag-editor .ag-avatar,
+.ag-editor .ag-switches,
+.ag-editor label.ag-pages,
+.ag-editor label.ag-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.ag-editor .ag-tools > div .ag-btn,
+.ag-editor .ag-avatar .ag-btn {
+  border-color: transparent;
+  padding-inline: 7px;
+}
+.ag-editor .ag-fields {
+  padding: 14px var(--ag-pad) 24px;
+  display: grid;
+  gap: 13px;
+}
+.ag-editor .ag-clock {
+  grid-template-columns: minmax(112px, 1fr) minmax(112px, 1fr) auto auto;
+}
+.ag-editor .ag-clock b,
+.ag-editor .ag-clock .ag-check {
+  margin-block: 9px;
+}
+.ag-editor label.ag-check {
+  font-size: 14px;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ag-editor .ag-check:has(:disabled) {
+  opacity: 0.55;
+}
+.ag-editor .ag-pair {
+  grid-template-columns: 1fr 28%;
+}
+.ag-editor .ag-guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.ag-editor .ag-avatar {
+  gap: 2px;
+  align-self: end;
+}
+.ag-editor .ag-pic {
+  height: 44px;
+  width: 44px;
+  background: var(--ag-blend);
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+  font-size: 17px;
+  font-weight: 600;
+  margin-right: 3px;
+  flex: none;
+}
+.ag-editor .ag-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-height: 0;
+}
+.ag-editor .ag-switches {
+  background: var(--paper);
+  border-radius: 9px;
+  padding: 9px 12px;
+  gap: 20px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.ag-editor .ag-pages input[type="number"] {
+  width: 78px;
+  padding: 5px 8px;
+  min-height: 30px;
+}
+.ag-editor .ag-split {
+  background: var(--paper);
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.ag-editor .ag-split summary {
+  color: var(--brand);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ag-editor .ag-split p {
+  margin: 7px 0 12px;
+  color: var(--muted);
+}
+.ag-editor .ag-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 9px;
+}
+.ag-editor .ag-split-grid label {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ag-editor .ag-split-grid small {
+  min-height: 1.45em;
+}
+.ag-editor .ag-split-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ag-editor select.ag-mobile {
+  display: none;
+}
+@media (max-width: 960px) {
+  .ag-editor {
+    --ag-pad: 12px;
+  }
+  .ag-editor .ag-body {
+    grid-template-columns: 32% 1fr;
+  }
+  .ag-editor .ag-item {
+    gap: 7px;
+    padding-inline: 6px;
+  }
+  .ag-editor .ag-fields,
+  .ag-editor .ag-clock {
+    gap: 10px;
+  }
+  .ag-editor .ag-clock {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .ag-editor .ag-clock .ag-check {
+    grid-column: 1/-1;
+    margin-block: 0;
+  }
+  .ag-editor .ag-check:has(:disabled) {
+    display: none;
+  }
+  .ag-editor .ag-switches {
+    gap: 12px;
+  }
+}
+@media (max-width: 760px), (max-height: 540px) {
+  .ag-editor {
+    --ag-pad: 12px;
+    display: block;
+    height: auto;
+  }
+  .ag-editor .ag-body {
+    display: block;
+  }
+  .ag-editor .ag-list {
+    display: none;
+  }
+  .ag-editor .ag-sidebar {
+    border: 0;
+    gap: 7px;
+    padding: 10px var(--ag-pad);
+    border-bottom: 1px solid var(--line);
+  }
+  .ag-editor .ag-listhead {
+    padding: 0;
+    background: none;
+    border-bottom: 0;
+  }
+  .ag-editor select.ag-mobile {
+    display: block;
+  }
+  .ag-editor .ag-edit {
+    overflow: visible;
+  }
+  .ag-editor .ag-head {
+    gap: 8px;
+    padding-block: 10px;
+  }
+  .ag-editor .ag-meta {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ag-editor .ag-meta label:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .ag-editor .ag-pick {
+    grid-template-columns: 1fr auto auto;
+  }
+  .ag-editor .ag-pick select {
+    grid-column: 1/-1;
+    font-size: 14px;
+  }
+  .ag-editor .ag-pick button:first-of-type {
+    grid-column: 2;
+  }
+  .ag-editor .ag-tools {
+    padding-block: 8px;
+    gap: 4px;
+  }
+  .ag-editor .ag-guest {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .ag-editor .ag-pair {
+    grid-template-columns: 1fr minmax(96px, 30%);
+    gap: 8px;
+  }
+  .ag-editor .ag-tools > div {
+    gap: 1px;
+  }
+  .ag-editor .ag-clock {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+  .ag-editor .ag-clock .ag-check {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .ag-editor .ag-btn {
+    padding-inline: 8px;
+  }
+  .ag-editor .ag-switches {
+    gap: 10px;
+  }
+  .ag-editor input[type="date"],
+  .ag-editor input[type="time"] {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 400px) {
+  .ag-editor {
+    --ag-pad: 9px;
+  }
+  .ag-editor .ag-tools > div .ag-btn,
+  .ag-editor .ag-avatar .ag-btn {
+    padding-inline: 5px;
+  }
+  .ag-editor .ag-clock b {
+    font-size: 12px;
+  }
+  .ag-editor .ag-tools > b small {
+    display: block;
+  }
+  .ag-editor .ag-meta {
+    grid-template-columns: 145px 1fr;
+  }
+}
