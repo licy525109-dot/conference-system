@@ -2,10 +2,12 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 
 type Obj = Record<string, unknown>;
-type Grants = { direct: boolean; time: boolean; notes: boolean };
+type Grants = { direct: boolean; time: boolean; notes: boolean; ppt: boolean };
+export type SlideInput = { sid: string; itemId: string; page: number; total: number };
 type Config = Prisma.InputJsonObject & { roleVisible: boolean[] };
 type Payload = { version: number } & (
   { area: "config"; data: Config } |
+  { area: "slides"; data: SlideInput } |
   { area: "timing" | "notes"; data: Prisma.InputJsonObject }
 );
 
@@ -56,8 +58,8 @@ function validateConfig(c: Obj) {
   check(["brand", "accent"].every(k => typeof c[k] === "string" && /^#[0-9a-f]{6}$/i.test(c[k] as string))
     && ["dark", "art", "photos"].every(k => typeof c[k] === "boolean")
     && integer(c.scale, 85, 130) && integer(c.artOpacity, 0, 100), "看板样式无效");
-  check(Array.isArray(c.roles) && c.roles.length === 4 && c.roles.every(text)
-    && Array.isArray(c.roleVisible) && c.roleVisible.length === 4 && c.roleVisible.every(x => typeof x === "boolean"), "岗位设置无效");
+  check(Array.isArray(c.roles) && [4, 5].includes(c.roles.length) && c.roles.every(text)
+    && Array.isArray(c.roleVisible) && c.roleVisible.length === c.roles.length && c.roleVisible.every(x => typeof x === "boolean"), "岗位设置无效");
   check(Array.isArray(c.alerts) && c.alerts.every(x => integer(x, 1, 720)) && integer(c.hold, 1, 60), "计时提醒无效");
   if (c.logo !== "none") image(c.logo);
   image(c.back);
@@ -146,14 +148,20 @@ function validateTiming(data: Obj) {
 export function validatePatch(body: unknown, grant: Grants): Payload {
   object(body);
   const { area, version, data } = body;
-  check(area === "config" || area === "timing" || area === "notes", "未知看板区域");
-  if (!(area === "config" ? grant.direct : area === "timing" ? grant.time : grant.notes)) {
+  check(area === "config" || area === "timing" || area === "notes" || area === "slides", "未知看板区域");
+  const allowed = { config: grant.direct, timing: grant.time, notes: grant.notes, slides: grant.ppt || grant.time };
+  if (!allowed[area]) {
     throw new ForbiddenException("当前账号无权修改该看板内容");
   }
   check(integer(version, 0, 2147483646), "看板版本号无效");
   object(data);
   cleanTree(data);
-  if (area === "config") validateConfig(data);
+  if (area === "slides") {
+    check(Object.keys(body).length === 3 && Object.keys(data).length === 4, "PPT 仅允许提交当前环节和页码");
+    id(data.sid);
+    id(data.itemId);
+    check(integer(data.total, 1, 9999) && integer(data.page, 1, data.total as number), "页码需满足 1 ≤ 当前页 ≤ 总页数 ≤ 9999");
+  } else if (area === "config") validateConfig(data);
   else if (area === "timing") validateTiming(data);
   else {
     for (const [k, v] of Object.entries(data)) {

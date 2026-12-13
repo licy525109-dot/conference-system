@@ -54,12 +54,15 @@ function validate(c) {
     bad("会议配置字段不完整。");
   if (!["art", "photos", "dark"].every((k) => typeof c[k] === "boolean")) bad("主题选项有误。");
   if (!c.name?.trim()) bad("请在「视觉与内容」中填写会议名称。");
-  if (!Array.isArray(c.roles) || c.roles.length !== 4 || c.roles.some((r) => typeof r !== "string" || !r.trim()))
-    bad("请在「岗位显示」中补全四个岗位名称。");
-  if (c.roleVisible === undefined) c.roleVisible = [true, true, true, true];
+  // Older exports and existing boards have four positions. Keep their labels and switches.
+  if (Array.isArray(c.roles) && c.roles.length === 4) c.roles.push("PPT 播放");
+  if (!Array.isArray(c.roles) || c.roles.length !== 5 || c.roles.some((r) => typeof r !== "string" || !r.trim()))
+    bad("请在「岗位显示」中补全五个岗位名称。");
+  if (c.roleVisible === undefined) c.roleVisible = [true, true, true, true, true];
+  if (Array.isArray(c.roleVisible) && c.roleVisible.length === 4) c.roleVisible.push(true);
   if (
     !Array.isArray(c.roleVisible) ||
-    c.roleVisible.length !== 4 ||
+    c.roleVisible.length !== 5 ||
     [...c.roleVisible].some((v) => typeof v !== "boolean")
   )
     bad("岗位显示设置无效。");
@@ -147,12 +150,13 @@ function roleSettings(box) {
     ["mic", "主持人", "查看串词、嘉宾介绍和下一环节"],
     ["clock", "计时举牌", "控制发言计时，查看举牌提示"],
     ["quote", "金句编辑", "摘录发言、整理送审稿并确认定稿"],
+    ["slide", "PPT 播放", "同步放映进度，校正当前页和总页数"],
   ];
   box.innerHTML = `<section class="roleSettings" aria-labelledby="rolesHeading">
   <div class="rs-heading"><h2 id="rolesHeading">岗位显示</h2>
    <span id="rolesCount"></span><button type="button" id="showAllRoles">全部显示</button>
   </div>
-  <p class="rs-intro">账号只能进入已授权且开启的岗位。关闭计时或金句岗位将暂停相应专岗的写入权限，已有记录保留。</p>
+  <p class="rs-intro">账号只能进入已授权且开启的岗位。关闭计时、金句或 PPT 播放岗位将暂停相应专岗的写入权限，已有记录保留。</p>
   <div class="rs-list">
    <div class="rs-head" aria-hidden="true"><span>岗位与职责</span><span>显示名称</span><span>看板入口</span></div>
    ${jobs
@@ -176,8 +180,8 @@ function roleSettings(box) {
   const all = $("showAllRoles");
   function update() {
     const count = draft.roleVisible.filter(Boolean).length;
-    $("rolesCount").textContent = "已选 " + count + " / 4";
-    all.disabled = count === 4;
+    $("rolesCount").textContent = "已选 " + count + " / " + jobs.length;
+    all.disabled = count === jobs.length;
     switches.forEach((el, i) => {
       el.checked = draft.roleVisible[i];
       el.previousElementSibling.textContent = el.checked ? "显示" : "隐藏";
@@ -264,7 +268,7 @@ function displayPanel(t) {
  </div></div>`;
     preview();
   } else if (t === "rules") {
-    box.innerHTML = `<div class="narrow columns"><h2>计时弹窗与举牌</h2><p>在「议程配置」中为每个环节勾选「计时弹窗」。四个岗位都能收到提醒，关闭弹窗不影响计时。</p>
+    box.innerHTML = `<div class="narrow columns"><h2>计时弹窗与举牌</h2><p>在「议程配置」中为每个环节勾选「计时弹窗」。各岗位都能收到提醒，关闭弹窗不影响计时。</p>
  <label class="field">剩余几分钟时提醒，逗号分隔<input data-opt="alerts" value="${esc(draft.alerts.join(", "))}"></label>
  <div class="pair">${text("hold", "弹窗显示秒数", "number", 'min="1" max="60" step="1"') + text("early", "提前提醒用语") + text("due", "到点用语") + text("over", "超时用语")}</div>
  <p>跳过超出发言时长的节点。时长刚好等于提醒分钟数时，开讲即提示。归零时弹出到点提醒，超时第 1 秒切换为超时弹窗，持续显示已超时长。每个节点只提醒一次，新提醒会替换前一条。</p>

@@ -4,10 +4,13 @@ test.use({ viewport: { width: 1440, height: 960 } });
 test("conference board separates access, synchronizes live time and preserves local rehearsal", async ({
   browser,
 }) => {
+  test.setTimeout(90000);
   const state: Record<string, unknown> = {
     config: null,
     timing: null,
     notes: null,
+    slides: {},
+    slidesVersion: 0,
     configVersion: 0,
     timingVersion: 0,
     notesVersion: 0,
@@ -24,7 +27,7 @@ test("conference board separates access, synchronizes live time and preserves lo
       () => window.top === window && localStorage.setItem("conference_admin_token", "local-board-fixture"),
     );
     const direct = job === "direct";
-    const permissions = { direct, time: direct || job === "time", notes: direct || job === "notes" };
+    const permissions = { direct, time: direct || job === "time", notes: direct || job === "notes", ppt: direct || job === "ppt" };
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname;
@@ -48,12 +51,15 @@ test("conference board separates access, synchronizes live time and preserves lo
           writes.push(job + ":" + area);
           if ((area === "notes" && conflict) || version !== state[area + "Version"])
             return route.fulfill({ status: 409, json: { message: "conflict" } });
-          state[area] = data;
+          if (area === "slides") {
+            expect(Object.keys(data).sort()).toEqual(["itemId", "page", "sid", "total"]);
+            state.slides = { [data.itemId]: { page: data.page, total: data.total, speaker: "", basePages: 30 } };
+          } else state[area] = data;
           state[area + "Version"] = Number(version) + 1;
           return send({ version: state[area + "Version"], serverTime: Date.now() });
         }
         const snapshot: Record<string, unknown> = { serverTime: Date.now(), permissions };
-        for (const area of ["timing", "notes", "config"]) {
+        for (const area of ["timing", "notes", "config", "slides"]) {
           const key = area + "Version",
             hidden = area === "notes" && !permissions.notes;
           snapshot[key] = hidden ? 0 : state[key];
@@ -91,7 +97,120 @@ test("conference board separates access, synchronizes live time and preserves lo
   }
   await f.locator("[data-act=mode]").click();
   expect(state.timingVersion).toBe(hold);
+  // A pre-upgrade four-role config must gain the operator without a configuration write.
+  const cfg = state.config as {
+    roles: string[]; roleVisible: boolean[]; sessions: Array<{items: Array<Record<string, unknown>>}>;
+  };
+  cfg.roles.length = cfg.roleVisible.length = 4;
+  Object.assign(cfg.sessions[0].items[0], { ppt: true, pages: 30 });
+  state.configVersion = Number(state.configVersion) + 1;
+  const player = await open("ppt");
+  const desk = player.frame;
+  await expect(desk.locator("#slidePage")).toHaveText("1");
+  await expect(desk.locator("#slideTotal")).toHaveText("30");
+  await expect(desk.locator("[data-act=start], [data-act=agenda], #original")).toHaveCount(0);
+  await desk.getByRole("button", { name: "下一页" }).click();
+  await expect(desk.locator("#slidePage")).toHaveText("2");
+  await desk.locator("#jumpPage").fill("21");
+  await desk.getByRole("button", { name: "跳页" }).click();
+  await expect(desk.locator("#slidePage")).toHaveText("21");
+  await desk.getByRole("button", { name: "设置页码" }).click();
+  await desk.locator("#mini input[name=page]").fill("4");
+  await desk.locator("#mini input[name=n]").fill("36");
+  await desk.getByRole("button", { name: "保存页码" }).click();
+  await expect(f.locator("#pptValue")).toHaveText("4 / 36");
+  await expect.poll(() => state.configVersion).toBe(2);
+  expect(state.timingVersion).toBe(hold);
+  expect(state.notesVersion).toBe(0);
+
+  // Simulate a local presenter window. The board should receive numbers only, no captured frames.
+  const source = player.page;
+  await source.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.id = "local-source";
+    canvas.width = 640;
+    canvas.height = 360;
+    canvas.hidden = true;
+    document.body.appendChild(canvas);
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      value: async () => {
+        const stream = canvas.captureStream(10);
+        const redraw = window.setInterval(() => {
+          if (stream.active) canvas.getContext("2d")!.drawImage(canvas, 0, 0);
+          else clearInterval(redraw);
+        }, 100);
+        return stream;
+      },
+    });
+  });
+  const draw = (pageNumber: number, total = 36) => source.evaluate(([n, t]) => {
+    const canvas = document.getElementById("local-source") as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#242526";
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.font = "24px Arial";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(n + " / " + t, 45, 60);
+  }, [pageNumber, total]);
+  await draw(8);
+  const followButton = source.getByRole("button", { name: "跟随 WPS" });
+  await followButton.click();
+  await source.getByRole("button", { name: "选择 WPS 窗口" }).click();
+  const video = source.locator("dialog video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(640);
+  const rect = (await video.boundingBox())!;
+  await source.mouse.move(rect.x + rect.width * 35 / 640, rect.y + rect.height * 34 / 360);
+  await source.mouse.down();
+  await source.mouse.move(rect.x + rect.width * 151 / 640, rect.y + rect.height * 69 / 360);
+  await source.mouse.up();
+  await expect(source.getByText("识别到第 8 / 36 页")).toBeVisible();
+  await expect(desk.locator("#slidePage")).toHaveText("4");
+  await source.getByRole("button", { name: "确认并跟随" }).click();
+  await expect(desk.locator("#slidePage")).toHaveText("8");
+  await draw(17);
+  await expect(f.locator("#pptValue")).toHaveText("17 / 36");
+  await draw(2);
+  await expect(desk.locator("#slidePage")).toHaveText("2");
+  await desk.getByRole("button", { name: "上一页" }).click();
+  await expect(followButton).toBeVisible();
+  await expect(f.locator("#pptValue")).toHaveText("1 / 36");
+  await expect(video).toHaveJSProperty("srcObject", null);
+
+  // Capture actual slide colours rather than a presenter counter, including reverse jumps.
+  const paint = (color: string) => source.evaluate((color) => {
+    const canvas = document.getElementById("local-source") as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "white";
+    ctx.fillRect(10, 10, 250, 20);
+    return canvas.toDataURL().split(",")[1];
+  }, color);
+  const deck = [];
+  for (const [i, color] of ["#fa8072", "#aabbdd", "#135833"].entries()) {
+    deck.unshift({ name: (i + 1) + ".png", mimeType: "image/png", buffer: Buffer.from(await paint(color), "base64") });
+  }
+  await followButton.click();
+  await source.getByRole("button", { name: /匹配画面/ }).click();
+  await source.getByLabel("选择全部图片").setInputFiles(deck);
+  await source.getByRole("button", { name: "选择 WPS 窗口" }).click();
+  await expect(source.getByText("识别到第 3 / 3 页")).toBeVisible();
+  await source.getByRole("button", { name: "确认并跟随" }).click();
+  await expect(desk.locator("#slideTotal")).toHaveText("3");
+  await paint("#fa8072");
+  await expect(desk.locator("#slidePage")).toHaveText("1");
+  await paint("#000000");
+  await expect(source.getByText(/暂未识别/)).toBeVisible();
+  await source.getByRole("button", { name: "停止跟随" }).click();
+  await expect(f.locator("#pptValue")).toHaveText("1 / 3");
+  expect(state.timingVersion).toBe(hold);
+  expect(state.configVersion).toBe(2);
+
   const [host, timer, editor] = await Promise.all([open("view"), open("time"), open("notes")]);
+  for (const view of [host, timer, editor]) {
+    await expect(view.frame.locator("#pptValue")).toHaveText("1 / 3");
+    await expect(view.page.getByRole("button", { name: "跟随 WPS" })).toHaveCount(0);
+  }
   await expect(host.frame.locator("#hostCue")).toBeVisible();
   await expect(host.frame.locator("[data-act=start]")).toHaveCount(0);
   await expect(timer.frame.locator("[data-act=agenda]")).toHaveCount(0);
@@ -108,7 +227,10 @@ test("conference board separates access, synchronizes live time and preserves lo
   await expect(f.locator("#phase")).toHaveText("计时暂停");
   await f.locator("[data-act=roles]").click();
   await f.locator('[data-role-visible="1"]').uncheck();
+  await f.locator('[data-role-visible="4"]').uncheck();
   await f.locator("#saveConfig").click();
+  await expect(desk.locator(".slideDesk")).toHaveCount(0);
+  await expect(source.getByRole("button", { name: "跟随 WPS" })).toHaveCount(0);
   await expect(host.frame.locator(".oneRole")).toHaveText("只读展示");
   await expect(host.frame.locator("[data-act=roles]")).toHaveCount(0);
   conflict = true;
@@ -123,9 +245,9 @@ test("conference board separates access, synchronizes live time and preserves lo
   await expect(denied.page.getByText("无现场看板权限")).toBeVisible();
   await expect(denied.page.locator("iframe")).toHaveCount(0);
   await denied.page.close();
-  expect(writes.every((s) => s.startsWith("direct:") || s === "time:timing" || s === "notes:notes")).toBeTruthy();
+  expect(writes.every((s) => s.startsWith("direct:") || s === "time:timing" || s === "notes:notes" || s === "ppt:slides")).toBeTruthy();
   expect(errors).toEqual([]);
-  await Promise.all([director, host, timer, editor].map((p) => p.page.close()));
+  await Promise.all([director, host, timer, editor, player].map((p) => p.page.close()));
 });
 
 test("external boards import config once, preserve a targeted link and never fall back to another event", async ({
@@ -219,7 +341,9 @@ test("external boards import config once, preserve a targeted link and never fal
         timingVersion: 0,
         notesVersion: 0,
         serverTime: Date.now(),
-        permissions: { direct: true, time: true, notes: true },
+        slidesVersion: 0,
+        slides: {},
+        permissions: { direct: true, time: true, notes: true, ppt: true },
       });
     }
     return send({ items: [], config: {} });

@@ -1,0 +1,110 @@
+/* Keep the projection controls and live clock visible at the same time. */
+.slideDesk { --desk-pad: clamp(18px, 2.2vw, 38px); }
+.slideStage { padding: 16px var(--desk-pad) 20px; }
+.slideHeader, .slideClock, .slideSpeaker, .slideHeading, .slideHelp, .slideOptions, #slideJump {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.slideHeader {
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #edf7ef;
+}
+.slideClock { margin-left: auto; }
+.slideClock #status { font-size: 14px; }
+.slideClock #count { font: 600 28px/1.16 Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.slideStage[data-danger="near"] .slideClock { color: #ffe19d; }
+.slideStage[data-danger="over"] .slideClock { color: #ffb0a8; }
+.slideStage .meter { position: absolute; inset: auto 0 0; height: 3px; border-radius: 0; }
+.slideSpeaker { gap: 16px; margin-top: 12px; }
+.slideSpeaker .portrait { width: 56px; height: 64px; flex: none; object-fit: cover; border-radius: 10px; }
+.slideSpeaker h2 { font-size: 1.48em; line-height: 1.3; }
+.slideSpeaker p { font-size: 1em; color: #edf7ef; margin-top: 3px; }
+.slideWork { padding: 16px var(--desk-pad) 18px; }
+.slideHeading { gap: 7px; color: var(--brand); }
+.slideHeading h3 { font-size: 1.03em; }
+.slideHeading button { margin-left: auto; min-height: 36px; font-size: 15px; }
+.slideValues {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  margin: 14px 0 18px;
+  text-align: center;
+  align-items: center;
+}
+.slideValues div + div { border-left: 1px solid var(--line); }
+.slideValues span {
+  display: block;
+  font-size: .9em;
+  color: var(--muted);
+  font-weight: 540;
+}
+.slideValues b {
+  display: block;
+  font: 600 clamp(42px, 4.4vw, 76px)/1.1 Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  margin-top: 7px;
+}
+.slideValues #slidePage { color: var(--brand); font-size: clamp(52px, 5.6vw, 92px); }
+.slideValues #slideLeft { color: var(--accent); }
+.slideProgress { height: 7px; border-radius: 7px; overflow: hidden; background: var(--line); }
+.slideProgress i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+#unknownSlides { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.slideTurn { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+.slideTurn button { min-height: 64px; font-size: 1.18em; font-weight: 650; touch-action: manipulation; }
+.slideOptions { justify-content: space-between; flex-wrap: wrap; margin-top: 16px; }
+#slideJump label { font-size: 14px; }
+#slideJump input { width: 94px; height: 40px; font-size: 16px; }
+#slideJump button { height: 40px; padding-inline: 18px; }
+.slideHelp {
+  margin: 0 var(--desk-pad);
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+.slideHelp svg, .slideIdle svg { color: var(--brand); }
+.slideIdle { text-align: center; padding: clamp(35px, 8vh, 86px) var(--desk-pad); }
+.slideIdle h3 { font-size: 1.36em; margin: 8px 0; }
+.slideIdle p { color: var(--muted); }
+@media (min-width: 961px) and (max-width: 1370px) {
+  .top:has([data-act="role:4"]) .tools .tool:not([data-act="roles"]) span { display: none; }
+  .rolesBar:has([data-act="role:4"]) button.role { padding-inline: 9px; }
+}
+@media (max-width: 960px) {
+  .slideValues b { font-size: clamp(26px, 6.2vw, 52px); }
+  .slideValues #slidePage { font-size: clamp(32px, 8vw, 66px); }
+}
+@media (min-width: 961px) and (max-height: 780px) {
+  .slideStage { padding-block: 12px; }
+  .slideSpeaker { margin-top: 8px; }
+  .slideWork { padding-block: 10px 14px; }
+  .slideValues { margin: 6px 0 12px; }
+  .slideTurn { margin-top: 14px; }
+  .slideTurn button { min-height: 50px; }
+  .slideOptions { margin-top: 12px; }
+  .slideHelp { padding-block: 10px; }
+}
+@media (max-width: 540px) {
+  .slideDesk { --desk-pad: 14px; }
+  .slideHeader { gap: 6px; font-size: 12px; }
+  .slideClock { gap: 5px; }
+  .slideClock #count { font-size: 21px; }
+  .slideClock #status { font-size: 12px; }
+  .slideSpeaker { gap: 10px; }
+  .slideSpeaker h2 { font-size: 1.22em; }
+  .slideSpeaker .portrait { width: 46px; height: 56px; }
+  .slideWork { padding-block: 10px 14px; }
+  .slideValues { margin-block: 10px 16px; }
+  .slideTurn { gap: 8px; margin-top: 14px; }
+  .slideTurn button { min-height: 52px; font-size: 16px; }
+  .slideOptions { gap: 8px; margin-top: 12px; }
+  #slideJump { width: 100%; }
+  #slideJump input { flex: 1; }
+  .slideHelp { font-size: 13px; }
+}
+@media (max-width: 350px) {
+  .slideValues b { font-size: 23px; }
+  .slideValues #slidePage { font-size: 27px; }
+}

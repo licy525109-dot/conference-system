@@ -1,4 +1,4 @@
-function mini(title, content, label, submit) {
+function mini(title, content, label, submit, saveTiming = true) {
   const form = $("miniForm");
   form.innerHTML = `<h2>${esc(title)}</h2>${content}<div id="miniErr" role="alert"></div><div class="row"><span class="stretch"></span>${btn("closeMini", submit ? "取消" : "关闭")}${submit ? `<button class="primary" type="submit">${esc(label)}</button>` : ""}</div>`;
   form.onsubmit = (e) => {
@@ -7,6 +7,7 @@ function mini(title, content, label, submit) {
     try {
       submit(new FormData(form));
       $("mini").close();
+      if (!saveTiming) return;
       persist();
       render();
       window.scrollTo(0, 0);
@@ -86,30 +87,6 @@ function calibrate() {
     },
   );
 }
-function pageEdit() {
-  const m = model();
-  mini(
-    "PPT 手动报页",
-    `<div class="pair"><label class="field">当前页<input type="number" min="1" max="9999" required step="1" name="page" value="${m.pg || 1}"></label><label class="field">总页数<input type="number" min="1" max="9999" required step="1" name="n" value="${m.n || ""}"></label></div><p>总页数保存到本环节配置。</p>`,
-    "保存页码",
-    (f) => {
-      const p = +f.get("page"),
-        n = +f.get("n");
-      if (p > n) throw Error("当前页不能超过总页数。");
-      if (n !== m.n)
-        for (const other of [db.live[m.s.id], db.demo[m.s.id]])
-          if (other) {
-            delete other.ppt[m.a.id];
-            if (other.prep[m.a.id]) other.prep[m.a.id].test = false;
-          }
-      if (n !== m.n) {
-        m.a.pages = n;
-        saveArea("config", db.cfg);
-      }
-      m.v.ppt[m.a.id] = p;
-    },
-  );
-}
 function getNote() {
   return (db.notes[quoteId] ??= { draft: "", original: "", ok: false });
 }
@@ -140,9 +117,9 @@ document.addEventListener("click", async (e) => {
   if (!button || button.disabled) return;
   const [k, arg] = button.dataset.act.split(":"),
     m = model(),
-    { v, demo, a, n, pg } = m;
+    { v, demo, a } = m;
   if (
-    ["tab", "theme", "original", "nologo", "json", "roles", "look", "agenda", "backup", "edit", "pages"].includes(
+    ["tab", "theme", "original", "nologo", "json", "roles", "look", "agenda", "backup", "edit"].includes(
       k,
     ) &&
     (!permissions.direct || demo)
@@ -152,8 +129,6 @@ document.addEventListener("click", async (e) => {
     [
       "start",
       "reset",
-      "plus",
-      "minus",
       "mode",
       "calibrate",
       "advance",
@@ -264,8 +239,7 @@ document.addEventListener("click", async (e) => {
       return changeItem(arg);
     case "minus":
     case "plus":
-      v.ppt[a.id] = Math.max(1, Math.min(n, pg + (k === "plus" ? 1 : -1)));
-      break;
+      return moveSlide(m, k === "plus" ? 1 : -1);
     case "pages":
       return pageEdit();
     case "follow":

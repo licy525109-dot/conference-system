@@ -6,10 +6,10 @@ export interface BoardConference {
   title: string;
 }
 
-export const boardAreas = ["config", "timing", "notes"] as const;
+export const boardAreas = ["config", "timing", "notes", "slides"] as const;
 export type BoardArea = typeof boardAreas[number];
 export type BoardVersions = Record<`${BoardArea}Version`, number>;
-export type BoardPermissions = Record<"direct" | "time" | "notes", boolean>;
+export type BoardPermissions = Record<"direct" | "time" | "notes" | "ppt", boolean>;
 export type BoardSnapshot = BoardVersions & Partial<Record<BoardArea, object | null>> & {
   serverTime: number;
   permissions: BoardPermissions;

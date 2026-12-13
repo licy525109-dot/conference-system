@@ -1,14 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { isDeepStrictEqual } from "node:util";
 import { requireConferenceGrant } from "../admin/conference-scope";
 import type { CurrentAdmin } from "../admin/current-admin";
 import { PrismaService } from "../prisma.service";
-import { validatePatch } from "./live-board.validation";
+import { validatePatch, type SlideInput } from "./live-board.validation";
 
 interface BoardRead {
   configVersion: number;
   timingVersion: number;
   notesVersion: number;
+  slidesVersion: number;
+  pptVisible: boolean;
+  slides: Prisma.JsonValue;
   timeVisible: boolean;
   notesVisible: boolean;
   config: Prisma.JsonValue;
@@ -20,7 +24,30 @@ function rights(admin: CurrentAdmin) {
   const has = (code: string) => admin.permissions?.includes(code) === true;
   const direct = has("*") || has("live-board:direct");
   if (!has("*") && !has("live-board:view")) throw new ForbiddenException("无权查看现场看板");
-  return { direct, time: direct || has("live-board:time"), notes: direct || has("live-board:notes") };
+  return {
+    direct, time: direct || has("live-board:time"),
+    notes: direct || has("live-board:notes"), ppt: direct || has("live-board:ppt")
+  };
+}
+
+type Page = { page: number; total: number; basePages: number; speaker: string };
+interface SlideContext {
+  sid: string | null;
+  itemId: string | null;
+  enabled: boolean;
+  speaker: string;
+  basePages: number;
+  timeVisible: boolean;
+  pptVisible: boolean;
+  slidesVersion: number;
+  slides: Record<string, Page> | null;
+}
+
+function legacyPages(value: unknown) {
+  const timing = value as { live?: Record<string, { ppt: Record<string, number> }> } | null;
+  return Object.fromEntries(Object.entries(timing?.live ?? {})
+    .filter(([, session]) => Object.keys(session.ppt).length)
+    .map(([sid, session]) => [sid, session.ppt]));
 }
 
 const externalPrefix = "external:";
@@ -93,6 +120,7 @@ export class LiveBoardService {
       data.configVersion = 1;
       data.timeVisible = patch.data.roleVisible[2];
       data.notesVisible = patch.data.roleVisible[3];
+      data.pptVisible = patch.data.roleVisible[4] ?? true;
     }
     try {
       // A unique title and a single insert cover concurrent submissions and initial configuration.
@@ -110,6 +138,7 @@ export class LiveBoardService {
     const { id, external } = resolveBoard(key, admin);
     const grant = rights(admin);
     const cv = version(query.configVersion), tv = version(query.timingVersion), nv = version(query.notesVersion);
+    const sv = version(query.slidesVersion);
     // A single database snapshot keeps role visibility, versions and payloads consistent.
     // PostgreSQL evaluates only the selected CASE arm, avoiding large JSON reads on unchanged polls.
     const source = external
@@ -119,9 +148,12 @@ export class LiveBoardService {
       SELECT COALESCE(b."configVersion", 0) AS "configVersion",
              COALESCE(b."timingVersion", 0) AS "timingVersion",
              COALESCE(b."notesVersion", 0) AS "notesVersion",
+             COALESCE(b."slidesVersion", 0) AS "slidesVersion",
+             COALESCE(b."pptVisible", false) AS "pptVisible",
              COALESCE(b."timeVisible", false) AS "timeVisible",
              COALESCE(b."notesVisible", false) AS "notesVisible",
              CASE WHEN b."configVersion" <> ${cv} THEN b."config" END AS "config",
+             CASE WHEN b."slidesVersion" <> ${sv} THEN b."slides" END AS "slides",
              CASE WHEN b."timingVersion" <> ${tv} THEN b."timing" END AS "timing",
              CASE WHEN b."notesVersion" <> ${nv} AND (${grant.direct} OR (${grant.notes} AND b."notesVisible"))
                   THEN b."notes" END AS "notes"
@@ -130,12 +162,14 @@ export class LiveBoardService {
     const permissions = {
       direct: grant.direct,
       time: grant.direct || (grant.time && board.timeVisible),
+      ppt: grant.direct || (grant.ppt && board.pptVisible && board.configVersion > 0),
       notes: grant.direct || (grant.notes && board.notesVisible)
     };
-    const { configVersion, timingVersion } = board;
+    const { configVersion, timingVersion, slidesVersion } = board;
     const notesVersion = permissions.notes ? board.notesVersion : 0;
     return {
-      serverTime: Date.now(), permissions, configVersion, timingVersion, notesVersion,
+      serverTime: Date.now(), permissions, configVersion, timingVersion, notesVersion, slidesVersion,
+      ...(sv !== slidesVersion && { slides: board.slides ?? {} }),
       ...(cv !== configVersion && { config: board.config }),
       ...(tv !== timingVersion && { timing: board.timing }),
       ...(nv !== notesVersion && { notes: permissions.notes ? board.notes : null })
@@ -146,8 +180,19 @@ export class LiveBoardService {
     const { id, external } = resolveBoard(key, admin);
     const grant = rights(admin);
     const { area, version, data } = validatePatch(body, grant);
+    if (area === "slides") return this.saveSlides(id, external, version, data, grant);
+    if (area === "timing" && !grant.direct) {
+      // Legacy PPT positions remain readable, but may not be edited through the timer.
+      const select = { timing: true, timingVersion: true } as const;
+      const saved = external
+        ? await this.prisma.externalBoardMeeting.findUnique({ where: { id }, select })
+        : await this.prisma.liveBoard.findUnique({ where: { conferenceId: id }, select });
+      if (saved?.timingVersion === version && !isDeepStrictEqual(legacyPages(saved.timing), legacyPages(data))) {
+        throw new ForbiddenException("请使用独立的 PPT 翻页功能");
+      }
+    }
     const visibility = area === "config"
-      ? { timeVisible: data.roleVisible[2], notesVisible: data.roleVisible[3] }
+      ? { timeVisible: data.roleVisible[2], notesVisible: data.roleVisible[3], pptVisible: data.roleVisible[4] ?? true }
       : {};
     if (!external && area === "config" && version === 0) {
       // Only directors can initialize a conference. The primary key serializes first writes.
@@ -188,5 +233,52 @@ export class LiveBoardService {
       }
     }
     return { version: version + 1, serverTime: Date.now() };
+  }
+
+  private async saveSlides(id: string, external: boolean, version: number, data: SlideInput,
+    grant: ReturnType<typeof rights>) {
+    const source = external
+      ? Prisma.sql`"external_board_meetings" b WHERE b."id"`
+      : Prisma.sql`"live_boards" b WHERE b."conferenceId"`;
+    return this.prisma.$transaction(async tx => {
+      // Lock the board before resolving the live selection. Match the client's first-session /
+      // first-item fallback if timing is empty or an agenda edit removed the selection.
+      // Only scalar item metadata and the compact slides map cross the database connection.
+      const [board] = await tx.$queryRaw<SlideContext[]>`
+        WITH locked AS (
+          SELECT b."config"->'sessions' AS sessions, b."timing", b."slides", b."slidesVersion",
+                 b."timeVisible", b."pptVisible"
+          FROM ${source} = ${id} FOR UPDATE
+        )
+        SELECT s.val->>'id' AS sid, i.val->>'id' AS "itemId", (i.val->>'ppt')::boolean AS enabled,
+               COALESCE(i.val->>'speaker', '') AS speaker, COALESCE((i.val->>'pages')::integer, 0) AS "basePages",
+               l."timeVisible", l."pptVisible", l."slidesVersion", l."slides"
+        FROM locked l
+        LEFT JOIN LATERAL (
+          SELECT val FROM jsonb_array_elements(l.sessions) WITH ORDINALITY AS x(val, ord)
+          ORDER BY (val->>'id' = l."timing"->>'sid') DESC NULLS LAST, ord LIMIT 1
+        ) s ON true
+        LEFT JOIN LATERAL (
+          SELECT val FROM jsonb_array_elements(s.val->'items') WITH ORDINALITY AS x(val, ord)
+          ORDER BY (val->>'id' = l."timing"->'live'->(s.val->>'id')->>'id') DESC NULLS LAST, ord LIMIT 1
+        ) i ON true`;
+      if (!board) throw new NotFoundException("看板不存在");
+      if (!grant.direct && (!board.pptVisible || !(grant.ppt || grant.time && board.timeVisible))) throw forbidden();
+      if (board.slidesVersion !== version || board.sid !== data.sid || board.itemId !== data.itemId) throw conflict();
+      if (!board.enabled) throw new BadRequestException("当前环节未启用 PPT");
+      const { page, total, itemId } = data;
+      const { basePages, speaker } = board;
+      const previous = board.slides?.[itemId];
+      const currentTotal = previous && previous.basePages === basePages && previous.speaker === speaker
+        ? previous.total : basePages;
+      if (!grant.ppt && total !== currentTotal) throw new ForbiddenException("计时岗只能翻页，不能修改 PPT 总页数");
+      const slides = { ...board.slides, [itemId]: { page, total, basePages, speaker } };
+      const changes = { slides, slidesVersion: { increment: 1 } };
+      const { count } = external
+        ? await tx.externalBoardMeeting.updateMany({ where: { id, slidesVersion: version }, data: changes })
+        : await tx.liveBoard.updateMany({ where: { conferenceId: id, slidesVersion: version }, data: changes });
+      if (!count) throw conflict();
+      return { version: version + 1, serverTime: Date.now() };
+    });
   }
 }

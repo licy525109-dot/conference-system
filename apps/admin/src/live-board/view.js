@@ -1,12 +1,6 @@
-function pptControls(m) {
-  if (!m.a.ppt) return "";
-  if (!m.n) return role === 0 && !m.demo ? btn("pages", icon("slide") + "设置 PPT 页数", "pptBlank") : "";
-  const manual = canDirect() && !m.demo;
-  return `<div class="ppt">${icon("screen", 16)}<span>PPT</span>${manual ? btn("minus", icon("prev", 15), "square", `aria-label="上一页" ${m.pg <= 1 ? "disabled" : ""}`) + (role === 0 ? btn("pages", m.pg + " / " + m.n, "link", `title="修改当前页和总页数"`) : `<b>${m.pg} / ${m.n}</b>`) + btn("plus", icon("forward", 15), "square", `aria-label="下一页" ${m.pg >= m.n ? "disabled" : ""}`) : `<b>${m.pg} / ${m.n}</b>`}<small>余 ${m.n - m.pg} 页</small></div>`;
-}
 function rolePicker(c) {
   const ids = visibleRoles(),
-    symbols = ["grid", "mic", "clock", "quote"];
+    symbols = ["grid", "mic", "clock", "quote", "slide"];
   if (!ids.length) return `<div class="oneRole">${icon("screen")}只读展示</div>`;
   const label = (i) => icon(symbols[i], 17) + `<span>${esc(c.roles[i])}</span>`;
   if (ids.length === 1) return `<div class="oneRole">${label(ids[0])}</div>`;
@@ -215,9 +209,9 @@ function render(center = true) {
   document.body.dataset.role = role;
   $("app").innerHTML =
     head(m) +
-    `<main class="frame board"><div class="left"><div class="box mainBox">${stage(m)}</div>${extra(m)}
+    `<main class="frame board"><div class="left"><div class="box mainBox">${role === 4 ? slideConsole(m) : stage(m)}</div>${extra(m)}
  ${role !== 3 ? nextSection(m) : ""}
- ${(m.a.note || m.a.bio.length > 45) && role !== 2 && role !== -1 ? `<div class="brief box"><b>现场信息</b>${m.a.bio.length > 45 ? `<p>${esc(m.a.bio)}</p>` : ""}<p>${esc(m.a.note)}</p></div>` : ""}
+ ${(m.a.note || m.a.bio.length > 45) && ![-1, 2, 4].includes(role) ? `<div class="brief box"><b>现场信息</b>${m.a.bio.length > 45 ? `<p>${esc(m.a.bio)}</p>` : ""}<p>${esc(m.a.note)}</p></div>` : ""}
  ${rehearsal(m)}</div>${notesOn ? notes(m) : rail(m)}</main>${
    role === -1
      ? ""
@@ -232,6 +226,7 @@ function render(center = true) {
       nav.getBoundingClientRect().left -
       (nav.clientWidth - selected.offsetWidth) / 2;
   if (notesOn) refreshNotes(true);
+  refreshSlides(m);
   tick();
   if ($("list")) center ? locate() : ($("list").scrollTop = p);
 }

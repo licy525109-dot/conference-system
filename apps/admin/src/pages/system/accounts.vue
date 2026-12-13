@@ -32,11 +32,14 @@
             <el-option v-for="role in roles" :key="role.id" :label="role.enabled ? role.name : `${role.name}（已停用）`" :value="role.id" :disabled="!role.enabled" />
           </el-select>
           <div v-if="offerBoardPresets" class="board-presets">
-            <span>仅使用现场看板，可选择岗位替换默认会议运营角色</span>
+            <span>仅使用现场看板时，点选下方岗位即可替换默认的会议运营角色。</span>
             <div>
               <el-button v-for="role in boardPresets" :key="role.id" size="small"
                 @click="form.roleIds = [role.id]">{{ role.name.replace('现场看板 · ', '') }}</el-button>
             </div>
+          </div>
+          <div v-if="form.roleIds.length > 1 && pptPresetSelected" class="board-help">
+            多个角色的权限会合并。如只负责 PPT 播放，请移除其他角色。
           </div>
           <el-button v-if="invitationEditor && !form.roleIds.includes(invitationEditor.id)" link type="primary" @click="form.roleIds.push(invitationEditor.id)">添加邀请函编辑人员角色</el-button>
         </el-form-item>
@@ -134,8 +137,9 @@ const existingInvitations = ref<InvitationGrantOption[]>([]);
 const initialInvitations = ref("");
 const invitationEditor = computed(() => roles.value.find(role => role.code === 'INVITATION_EDITOR' && role.enabled));
 const boardPresets = computed(() => roles.value.filter(role =>
-  role.system && role.enabled && ["LIVE_BOARD_HOST", "LIVE_BOARD_DIRECT", "LIVE_BOARD_TIME", "LIVE_BOARD_NOTES"].includes(role.code)
+  role.system && role.enabled && ["LIVE_BOARD_HOST", "LIVE_BOARD_DIRECT", "LIVE_BOARD_TIME", "LIVE_BOARD_NOTES", "LIVE_BOARD_PPT"].includes(role.code)
 ));
+const pptPresetSelected = computed(() => boardPresets.value.some(role => role.code === "LIVE_BOARD_PPT" && form.roleIds.includes(role.id)));
 const offerBoardPresets = computed(() => !form.id && boardPresets.value.length > 0 &&
   (!form.roleIds.length || (form.roleIds.length === 1 && roles.value.some(r => r.code === 'CONFERENCE_OPERATOR' && r.id === form.roleIds[0]))));
 const selectedPermissions = computed(() => new Set(roles.value.filter(role => role.enabled && form.roleIds.includes(role.id)).flatMap(role => role.permissions.map(permission => permission.code))));
