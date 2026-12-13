@@ -57,8 +57,8 @@ function defaultConfig() {
     back: "",
     scale: 100,
     artOpacity: 94,
-    roles: ["导演台", "主持人", "计时举牌", "金句编辑"],
-    roleVisible: [true, true, true, true],
+    roles: ["导演台", "主持人", "计时举牌", "金句编辑", "PPT 播放"],
+    roleVisible: [true, true, true, true, true],
     alerts: [15, 10, 5, 3],
     hold: 10,
     early: "剩余",
@@ -114,11 +114,11 @@ function showSetup() {
   };
 }
 
-function initialize(cfg, timing, notes) {
+function initialize(cfg, timing, notes, slides) {
   validate(cfg);
   base = cfg.assets || { portraits: {} };
   sharedSession = cfg.sessions.find((s) => s.id === timing?.sid)?.id || cfg.sessions[0].id;
-  db = { cfg, sid: sharedSession, live: timing?.live || {}, demo: {}, notes: notes || {}, mode: "live" };
+  db = { cfg, sid: sharedSession, live: timing?.live || {}, demo: {}, notes: notes || {}, slides: slides || {}, mode: "live" };
   render();
   lastTiming = JSON.stringify({ sid: db.sid, live: db.live });
   if (!clockTimer) clockTimer = setInterval(tick, 250);
@@ -129,11 +129,17 @@ function sync(snapshot) {
   if (!db || Math.abs(offset - serverOffset) > 500) serverOffset = offset;
   permissions = snapshot.permissions;
   if (!db) {
-    if (snapshot.config) initialize(snapshot.config, snapshot.timing, snapshot.notes);
+    if (snapshot.config) initialize(snapshot.config, snapshot.timing, snapshot.notes, snapshot.slides);
     else if (!$("app").firstElementChild) showSetup();
     return;
   }
-  if (!snapshot.config && !snapshot.timing && !snapshot.notes) return;
+  // A page turn must not tear down a running stopwatch, dialog or text composition.
+  if ("slides" in snapshot) db.slides = snapshot.slides || {};
+  if (!snapshot.config && !snapshot.timing && !snapshot.notes) {
+    if ("slides" in snapshot) refreshSlides(model());
+    return;
+  }
+  const playing = role === 4 && !snapshot.config ? model() : null;
   const writer =
     role === 3 && ["draft", "original"].includes(document.activeElement?.id) ? document.activeElement : null;
   const selection = writer && [writer.id, writer.selectionStart, writer.selectionEnd];
@@ -156,6 +162,16 @@ function sync(snapshot) {
   if (snapshot.notes) db.notes = snapshot.notes;
   if (!db.cfg.sessions.some((s) => s.id === sharedSession)) sharedSession = db.cfg.sessions[0].id;
   if (db.mode === "live" || !db.cfg.sessions.some((s) => s.id === db.sid)) db.sid = sharedSession;
+  if (playing && playing.s.id === db.sid && playing.a.id === state().id) {
+    // Keep the operator's jump field and page dialog intact on unrelated clock writes.
+    const m = model();
+    refreshSlides(m);
+    if (snapshot.timing) {
+      q(".follow").outerHTML = nextSection(m);
+      tick();
+    }
+    return;
+  }
   if ($("mini").open && (snapshot.config || snapshot.timing)) {
     $("mini").close();
     notify("现场进度已更新，请重新打开操作框。");
@@ -168,6 +184,7 @@ function sync(snapshot) {
     const header = document.createElement("template");
     header.innerHTML = head(m);
     q(".venueBar").replaceWith(header.content.querySelector(".venueBar"));
+    refreshSlides(m);
     tick();
     return;
   }
@@ -183,6 +200,7 @@ function sync(snapshot) {
 window.addEventListener("message", (event) => {
   if (event.source !== parent || !event.data) return;
   const { type, snapshot } = event.data;
+  if (type === "ppt-auto") return followSlides(event.data);
   if (type === "init" && !conference) conference = event.data.conference;
   else if (type !== "update" || !conference) return;
   try {

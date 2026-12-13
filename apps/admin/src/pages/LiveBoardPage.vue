@@ -18,6 +18,8 @@
       </select>
       <button v-if="canCreate" type="button" :disabled="loading || dirty || creating" @click="createDialog?.showModal()">新建外部会议</button>
       <button v-if="active && ready" type="button" @click="copyLink">复制链接</button>
+      <WpsFollow v-if="pptTarget && !offline && !saveError" ref="follow"
+        :key="pptKey" :target="pptTarget" @read="reportPage" />
       <span class="board-state" role="status" :class="{ warn: offline || dirty, failed: saveError || accessLost }">
         {{ status }}
       </span>
@@ -82,6 +84,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElMessage } from "element-plus";
+import WpsFollow from "../components/WpsFollow.vue";
+import type { SlideTarget, PageReading } from "../services/wps-follow";
 import boardDocument from "../live-board/document";
 import { useAdminSession } from "../stores/admin-session";
 import { getAdminToken } from "../services/api";
@@ -213,8 +217,22 @@ async function copyLink() {
   }
 }
 
-const permissionFor = { config: "direct", timing: "time", notes: "notes" } as const;
-const versions: BoardVersions = { configVersion: 0, timingVersion: 0, notesVersion: 0 };
+const permissionFor = { config: "direct", timing: "time", notes: "notes", slides: "ppt" } as const;
+const versions: BoardVersions = { configVersion: 0, timingVersion: 0, slidesVersion: 0, notesVersion: 0 };
+const pptTarget = shallowRef<SlideTarget>();
+const follow = ref<InstanceType<typeof WpsFollow>>();
+const pptKey = computed(() => {
+  const t = pptTarget.value;
+  return t && JSON.stringify([generation.value, t.sid, t.itemId, t.speaker, t.title, t.basePages]);
+});
+function reportPage(value: PageReading) {
+  const target = pptTarget.value;
+  if (!target || !initial.value?.permissions.ppt || offline.value || saveError.value) return;
+  frame.value?.contentWindow?.postMessage({
+    type: "ppt-auto", sid: target.sid, itemId: target.itemId, page: value.page, total: value.total
+  }, "*");
+}
+
 const accountToken = getAdminToken();
 const queued = new Map<BoardArea, { data: object; due: number; first: number }>();
 let sending: BoardArea | undefined;
@@ -233,6 +251,7 @@ const pendingNotes = computed(() => {
 
 function resetBoard() {
   generation.value++;
+  pptTarget.value = undefined;
   window.clearTimeout(saveTimer);
   window.clearTimeout(readyTimer);
   initial.value = undefined;
@@ -337,9 +356,22 @@ function onMessage(event: MessageEvent) {
     child.postMessage({ type: "init", snapshot, conference: active.value }, "*");
     return;
   }
-  if (event.data?.type !== "save" || !ready.value || saveError.value) return;
+  if (!ready.value || saveError.value) return;
+  if (event.data?.type === "ppt-context") {
+    const info = event.data;
+    pptTarget.value = snapshot.permissions.ppt && info.role === 4 && info.demo === false &&
+      info.ppt === true && typeof info.sid === "string" && typeof info.itemId === "string"
+      ? info : undefined;
+    return;
+  }
+  if (event.data?.type === "ppt-manual") {
+    follow.value?.stop();
+    return;
+  }
+  if (event.data?.type !== "save") return;
   const { area, data }: { area: BoardArea; data: unknown } = event.data;
-  if (!boardAreas.includes(area) || !snapshot.permissions[permissionFor[area]]) return;
+  if (!boardAreas.includes(area)) return;
+  if (!snapshot.permissions[permissionFor[area]] && !(area === "slides" && snapshot.permissions.time)) return;
   if (!data || typeof data !== "object" || Array.isArray(data)) return;
   const now = Date.now();
   const first = queued.get(area)?.first ?? now;
@@ -372,9 +404,18 @@ async function writeNext() {
     versions[key] = result.version;
     if (area === "config") showSummary(item.data);
   } catch (error) {
-    if (run !== generation.value || isDenied(error)) return;
-    if (!queued.has(area)) queued.set(area, item);
+    if (run !== generation.value) return;
     const status = error instanceof BoardRequestError ? error.status : 0;
+    if (area === "slides" && status !== 401 && status !== 404) {
+      // Never suspend the clock or discard another role's queued changes on a page conflict.
+      follow.value?.stop();
+      queued.delete("slides");
+      versions.slidesVersion = -1;
+      ElMessage.warning("页码未能同步，已停止跟随。请核对当前环节与最新页码。");
+      return;
+    }
+    if (isDenied(error)) return;
+    if (!queued.has(area)) queued.set(area, item);
     retryable.value = !status || status >= 500;
     saveError.value = status === 409
       ? "其他人已修改同一部分，本次修改未覆盖对方的数据。"
@@ -384,6 +425,7 @@ async function writeNext() {
       sending = undefined;
       dirty.value = queued.size > 0;
       scheduleWrite();
+      if (versions.slidesVersion === -1) void poll();
     }
   }
 }
@@ -429,6 +471,7 @@ async function poll() {
       }
     }
     if ("config" in result) showSummary(result.config);
+    if ("slides" in result) follow.value?.stop("另一台设备已更新页码，自动跟随已停止。");
     frame.value?.contentWindow?.postMessage({ type: "update", snapshot: result }, "*");
   } catch (error) {
     if (run === generation.value && !isDenied(error)) offline.value = true;
@@ -549,6 +592,7 @@ onBeforeUnmount(() => {
   padding: 6px 10px;
   border-bottom: 1px solid #e1e6ec;
 }
+.board-bar { flex-wrap: wrap; }
 .board-bar select, .live-board button {
   font: inherit;
   font-size: 14px;

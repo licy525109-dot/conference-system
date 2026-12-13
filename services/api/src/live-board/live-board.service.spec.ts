@@ -35,7 +35,9 @@ function setup() {
   // Deliberately reuse the registration conference ID to exercise namespace isolation.
   const external = new Map<string, Record<string, unknown>>();
   const conferences = [{ id: "one", title: "第一场" }, { id: "two", title: "第二场" }];
+  const emptySlides = { slidesVersion: 0, slides: null, pptVisible: true };
   const prisma = {
+    $transaction: (fn: (tx: unknown) => unknown): unknown => fn(prisma),
     conference: {
       findMany: ({ where }: { where: { id?: { in: string[] } } }) =>
         conferences.filter(c => !where.id || where.id.in.includes(c.id)),
@@ -51,7 +53,7 @@ function setup() {
           throw new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" });
         }
         const id = external.size ? "two" : "one";
-        external.set(id, { id, configVersion: 0, timingVersion: 0, notesVersion: 0,
+        external.set(id, { ...emptySlides, id, configVersion: 0, timingVersion: 0, notesVersion: 0,
           config: null, timing: null, notes: null, timeVisible: false, notesVisible: false, ...data });
         return { id, title: data.title };
       },
@@ -65,11 +67,12 @@ function setup() {
       }
     },
     liveBoard: {
+      findUnique: ({ where }: { where: { conferenceId: string } }) => rows.get(where.conferenceId) ?? null,
       create: ({ data }: { data: { conferenceId: string } }) => {
         if (rows.has(data.conferenceId)) throw new Prisma.PrismaClientKnownRequestError("duplicate", {
           code: "P2002", clientVersion: "test"
         });
-        rows.set(data.conferenceId, { timingVersion: 0, timing: null, notesVersion: 0, notes: null, ...data });
+        rows.set(data.conferenceId, { ...emptySlides, timingVersion: 0, timing: null, notesVersion: 0, notes: null, ...data });
       },
       updateMany: ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const row = rows.get(String(where.conferenceId));
@@ -83,11 +86,22 @@ function setup() {
     $queryRaw: (_sql: TemplateStringsArray, ...params: unknown[]) => {
       const statement = Prisma.sql(_sql, ...params);
       const id = String(statement.values.at(-1));
-      if (statement.text.includes('FROM "external_board_meetings" b WHERE b."id"')) {
+      const outside = statement.text.includes('FROM "external_board_meetings" b WHERE b."id"');
+      if (statement.text.includes("WITH locked AS")) {
+        const row = (outside ? external : rows).get(id);
+        if (!row) return [];
+        const agenda = row.config as typeof config;
+        const live = row.timing as { sid: string; live: Record<string, { id: string }> } | null;
+        const s = agenda.sessions.find(s => s.id === live?.sid) ?? agenda.sessions[0];
+        const i = s.items.find(i => i.id === live?.live[s.id]?.id) ?? s.items[0];
+        return [{ ...row, sid: s.id, itemId: i.id, enabled: i.ppt, speaker: i.speaker,
+          basePages: "pages" in i ? i.pages : 0 }];
+      }
+      if (outside) {
         return external.has(id) ? [external.get(id)] : [];
       }
       if (!conferences.some(c => c.id === id)) return [];
-      return [rows.get(id) ?? { configVersion: 0, timingVersion: 0, notesVersion: 0, timeVisible: false,
+      return [rows.get(id) ?? { ...emptySlides, configVersion: 0, timingVersion: 0, notesVersion: 0, timeVisible: false,
         notesVisible: false, config: null, timing: null, notes: null }];
     }
   };
@@ -254,5 +268,99 @@ describe("external live board meetings", () => {
     assert.equal(read.notes, null);
     assert.deepEqual(read.timing, timing);
     assert.deepEqual(await service.list(scoped(viewer)), [{ id, title: "独立会议" }]);
+  });
+});
+
+describe("independent PPT progress", () => {
+  const operator = as("ppt");
+  const first = { sid: "s", itemId: "a", page: 3, total: 20 };
+  const five = { ...config, roles: [...config.roles, "PPT"], roleVisible: [...config.roleVisible, true] };
+
+  it("supports four-role boards and writes only the selected slide entry, independent of timing and notes", async () => {
+    const { service, patch } = setup();
+    await patch("config", config);
+    await patch("timing", timing, timer);
+    await patch("notes", notes, writer);
+    const initial = await service.read("one", {}, operator);
+    assert.equal(initial.permissions.ppt, true);
+    assert.deepEqual(initial.slides, {});
+    assert.equal(initial.slidesVersion, 0);
+    for (const [area, data] of [["config", config], ["notes", notes], ["timing", timing]] as const)
+      await assert.rejects(patch(area, data, operator, 1), ForbiddenException);
+    for (const actor of [viewer, writer]) await assert.rejects(patch("slides", first, actor), ForbiddenException);
+    assert.equal((await patch("slides", first, operator)).version, 1);
+    const snapshot = await service.read("one", {}, director);
+    assert.deepEqual(snapshot.slides, { a: { page: 3, total: 20, basePages: 0, speaker: "A" } });
+    assert.deepEqual([snapshot.config, snapshot.notes, snapshot.timing], [config, notes, timing]);
+    assert.deepEqual([snapshot.configVersion, snapshot.notesVersion, snapshot.timingVersion], [1, 1, 1]);
+    const poll = await service.read("one", { slidesVersion: "1" }, viewer);
+    assert.equal("slides" in poll, false);
+    await assert.rejects(patch("slides", first, operator), ConflictException);
+    const results = await Promise.allSettled([4, 5].map(page => patch("slides", { ...first, page }, operator, 1)));
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+    assert.ok(results.some(result => result.status === "rejected" && result.reason instanceof ConflictException));
+  });
+
+  it("permits a visible timer to turn pages only with an established total, and blocks hidden roles and timing bypasses", async () => {
+    const { service, patch } = setup();
+    await patch("config", five);
+    await assert.rejects(patch("slides", first, timer), ForbiddenException);
+    await patch("slides", first, operator);
+    await patch("slides", { ...first, page: 4 }, timer, 1);
+    await assert.rejects(patch("slides", { ...first, total: 21 }, timer, 2), ForbiddenException);
+    await patch("config", { ...five, roleVisible: [true, true, true, true, false] }, director, 1);
+    assert.equal((await service.read("one", {}, operator)).permissions.ppt, false);
+    for (const actor of [timer, operator]) await assert.rejects(patch("slides", first, actor, 2), ForbiddenException);
+    const changed = { ...timing, live: { s: { ...timing.live.s, ppt: { a: 7 } } } };
+    await assert.rejects(patch("timing", changed, timer), ForbiddenException);
+    await patch("timing", timing, timer);
+    assert.equal((await patch("slides", first, director, 2)).version, 3);
+  });
+
+  it("validates exact body, current session and item, PPT enabled state and integral page bounds", async () => {
+    const { service, patch } = setup();
+    await patch("config", config);
+    for (const invalid of [{ sid: "__proto__" }, { page: 0 }, { page: 1.5 }, { total: 10000 }, { page: 21 },
+      { total: "20" }, { speaker: "B" }, { basePages: 3 }, { timing }]) {
+      await assert.rejects(patch("slides", { ...first, ...invalid }, operator), BadRequestException);
+    }
+    await assert.rejects(service.patch("one", { area: "slides", version: 0, data: first, timing }, operator), BadRequestException);
+    await assert.rejects(patch("slides", { ...first, sid: "other" }, operator), ConflictException);
+    await assert.rejects(patch("slides", { ...first, itemId: "other" }, operator), ConflictException);
+    const session = config.sessions[0];
+    await patch("config", { ...five, sessions: [{ ...session, items: [{ ...session.items[0], ppt: false }] }] }, director, 1);
+    await assert.rejects(patch("slides", first, operator), BadRequestException);
+  });
+
+  it("keeps data isolated across external meetings, individual talks and changes of speaker or planned total", async () => {
+    const { service } = setup();
+    const all: CurrentAdmin = { ...director, conferenceScopeMode: "ALL" };
+    const session = config.sessions[0], talk = { ...session.items[0], pages: 17 };
+    const second = { ...talk, id: "b", start: "09:45", end: "10:00", speaker: "B" };
+    const agenda = { ...five, sessions: [{ ...session, items: [talk, second] }] };
+    await service.createExternal({ title: "外部", config: agenda }, all);
+    const send = (data: unknown, version: number, admin: CurrentAdmin) =>
+      service.patch("external:one", { area: "slides", data, version }, admin);
+    const staff = { ...operator, externalBoardIds: ["one"] };
+    await assert.rejects(send(first, 0, operator), ForbiddenException);
+    await send(first, 0, staff);
+    const next = { ...timing, live: { s: { ...timing.live.s, id: "b" } } };
+    await service.patch("external:one", { area: "timing", version: 0, data: next }, all);
+    await assert.rejects(send(first, 1, staff), ConflictException);
+    const b = { ...first, itemId: "b", page: 2 };
+    await send(b, 1, staff);
+    const snapshot = await service.read("external:one", {}, staff);
+    assert.deepEqual(snapshot.slides, { a: { page: 3, total: 20, speaker: "A", basePages: 17 },
+      b: { page: 2, total: 20, speaker: "B", basePages: 17 } });
+    const changed = { ...agenda, sessions: [{ ...session, items: [talk, { ...second, speaker: "C", pages: 15 }] }] };
+    await service.patch("external:one", { area: "config", version: 1, data: changed }, all);
+    const clock = { ...timer, externalBoardIds: ["one"] };
+    await assert.rejects(send(b, 2, clock), ForbiddenException);
+    await send({ ...b, total: 15 }, 2, clock);
+    assert.deepEqual((await service.read("external:one", {}, staff)).slides, {
+      a: { page: 3, total: 20, speaker: "A", basePages: 17 },
+      b: { page: 2, total: 15, speaker: "C", basePages: 15 }
+    });
+    assert.deepEqual((await service.read("one", {}, all)).slides, {});
   });
 });

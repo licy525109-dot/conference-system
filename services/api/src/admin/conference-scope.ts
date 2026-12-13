@@ -3,7 +3,7 @@ import { CurrentAdmin } from "./current-admin";
 
 export const CONFERENCE_SCOPED_ACCESS = "conference-scoped-admin-access";
 // Separate from SCOPED_ADMIN_PERMISSIONS, which also seeds the general conference operator.
-export const SCOPED_LIVE_BOARD_PERMISSIONS = ["live-board:view", "live-board:direct", "live-board:time", "live-board:notes"];
+export const SCOPED_LIVE_BOARD_PERMISSIONS = ["live-board:view", "live-board:direct", "live-board:time", "live-board:notes", "live-board:ppt"];
 export const SCOPED_JUDGING_PERMISSIONS = ["judging:view","judging:config","judging:floor","judging:results","judging:adjust","judging:confirm","judging:export","judging:publish"];
 export const SCOPED_CERTIFICATE_PERMISSIONS = ["certificate:view", "certificate:write", "certificate:import", "certificate:publish", "certificate:export"];
 // Campaign membership is independent of registration-conference grants, including external events.

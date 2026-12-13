@@ -3162,11 +3162,14 @@ model LiveBoard {
   config         Json?
   timing         Json?
   notes          Json?
+  slides         Json?
   configVersion  Int        @default(0)
   timingVersion  Int        @default(0)
   notesVersion   Int        @default(0)
+  slidesVersion  Int        @default(0)
   timeVisible    Boolean    @default(false)
   notesVisible   Boolean    @default(false)
+  pptVisible     Boolean    @default(true)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -3179,11 +3182,14 @@ model ExternalBoardMeeting {
   config         Json?
   timing         Json?
   notes          Json?
+  slides         Json?
   configVersion  Int                       @default(0)
   timingVersion  Int                       @default(0)
   notesVersion   Int                       @default(0)
+  slidesVersion  Int                       @default(0)
   timeVisible    Boolean                   @default(false)
   notesVisible   Boolean                   @default(false)
+  pptVisible     Boolean                   @default(true)
   createdAt      DateTime                  @default(now())
   updatedAt      DateTime                  @updatedAt
   adminGrants    AdminExternalBoardGrant[]

@@ -34,7 +34,7 @@
             <div v-for="group in permissionGroups" :key="group.name" class="permission-group">
               <strong>{{ group.name }}</strong>
               <p v-if="group.name === '现场看板'" class="board-role-help">
-                主持人只需查看权限。选择操作权限后会自动勾选查看，导演台已包含计时和金句。会议范围在管理员账号中设置。
+                主持人只需查看权限。选择任一操作会自动勾选查看。导演台已包含计时、金句和 PPT 播放。请在账号管理中指定报名会议或外部会议看板。
               </p>
               <div class="permission-grid">
                 <el-checkbox v-for="permission in group.items" :key="permission.id" :value="permission.id"
@@ -76,11 +76,11 @@ const form = reactive({
 });
 
 function isBoardPreset(role: Role) {
-  return role.system && ["LIVE_BOARD_HOST", "LIVE_BOARD_DIRECT", "LIVE_BOARD_TIME", "LIVE_BOARD_NOTES"].includes(role.code);
+  return role.system && ["LIVE_BOARD_HOST", "LIVE_BOARD_DIRECT", "LIVE_BOARD_TIME", "LIVE_BOARD_NOTES", "LIVE_BOARD_PPT"].includes(role.code);
 }
 
 const boardActionSelected = computed(() => permissions.value.some(p =>
-  ["live-board:direct", "live-board:time", "live-board:notes"].includes(p.code) && form.permissionIds.includes(p.id)
+  ["live-board:direct", "live-board:time", "live-board:notes", "live-board:ppt"].includes(p.code) && form.permissionIds.includes(p.id)
 ));
 watch(() => form.permissionIds, ids => {
   const view = permissions.value.find(p => p.code === "live-board:view");

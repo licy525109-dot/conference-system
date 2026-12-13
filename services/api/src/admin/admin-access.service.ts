@@ -10,7 +10,8 @@ const LIVE_BOARD_ROLES = [
   { code: "LIVE_BOARD_HOST", name: "现场看板 · 主持人", description: "查看授权会议的看板与主持手卡", permissions: ["live-board:view"] },
   { code: "LIVE_BOARD_TIME", name: "现场看板 · 计时举牌", description: "查看授权会议的看板并控制计时", permissions: ["live-board:view", "live-board:time"] },
   { code: "LIVE_BOARD_NOTES", name: "现场看板 · 金句编辑", description: "查看授权会议的看板并编辑金句", permissions: ["live-board:view", "live-board:notes"] },
-  { code: "LIVE_BOARD_DIRECT", name: "现场看板 · 导演台", description: "管理授权会议的看板、计时和金句", permissions: ["live-board:view", "live-board:direct"] }
+  { code: "LIVE_BOARD_PPT", name: "现场看板 · PPT 播放", description: "查看授权会议的看板并操作 PPT 播放", permissions: ["live-board:view", "live-board:ppt"] },
+  { code: "LIVE_BOARD_DIRECT", name: "现场看板 · 导演台", description: "管理授权会议的看板、计时、金句和 PPT 播放", permissions: ["live-board:view", "live-board:direct"] }
 ];
 
 @Injectable()

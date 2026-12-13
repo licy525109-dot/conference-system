@@ -160,6 +160,19 @@ describe("AdminAuthService conference scope hydration", { concurrency: false }, 
     }
   });
 
+  it("keeps PPT playback scoped to assigned meetings and refreshes role revocation on the same token", async context => {
+    const { auth, token, state } = authFixture(context);
+    state.permissions = ["live-board:view", "live-board:ppt"];
+    state.scope!.externalBoardGrants = [{ externalBoardId: "annual" }];
+    const current = await auth.getCurrentAdminFromToken(token);
+    assert.deepEqual(current.permissions, ["live-board:view", "live-board:ppt"]);
+    assert.deepEqual(current.conferenceIds, ["granted"]);
+    assert.deepEqual(current.externalBoardIds, ["annual"]);
+    assert.throws(() => requireConferenceGrant(current, "annual"), ForbiddenException);
+    state.permissions = ["live-board:view"];
+    assert.deepEqual((await auth.getCurrentAdminFromToken(token)).permissions, ["live-board:view"]);
+  });
+
   it("reloads raw external board grants on the same token without granting registration access", async context => {
     const { auth, token, state } = authFixture(context);
     state.scope!.conferenceGrants = [];

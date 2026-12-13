@@ -48,8 +48,9 @@ function visibleRoles() {
     true,
     permissions.time || permissions.direct,
     permissions.notes || permissions.direct,
+    permissions.ppt || permissions.direct,
   ];
-  return [0, 1, 2, 3].filter((i) => permitted[i] && db.cfg.roleVisible[i]);
+  return [0, 1, 2, 3, 4].filter((i) => permitted[i] && db.cfg.roleVisible[i]);
 }
 function resolveRole() {
   const ids = visibleRoles();

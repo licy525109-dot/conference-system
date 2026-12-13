@@ -83,8 +83,7 @@ function model(t = stamp()) {
     prior = b;
   }
   const delta = end - secs(s.items.at(-1).end),
-    pg = v.ppt[a.id] || 1,
-    n = a.pages || 0;
+    { pg, n } = slidePosition(a, v, demo);
   const pause = waiting || demo ? 0 : Math.max(0, (v.done ? finish : now) - start - elapsed);
   return {
     s,
@@ -106,7 +105,7 @@ function model(t = stamp()) {
     flow,
     delta,
     n,
-    pg: n ? Math.max(1, Math.min(n, pg)) : 0,
+    pg,
     t,
     origin,
     transfer,

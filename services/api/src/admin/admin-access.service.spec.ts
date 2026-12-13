@@ -100,12 +100,14 @@ describe("AdminAccessService authorization hardening", () => {
     await access.ensureBuiltInAccess();
     for (const [code, extra] of [
       ["LIVE_BOARD_HOST", ""], ["LIVE_BOARD_DIRECT", "live-board:direct"],
-      ["LIVE_BOARD_TIME", "live-board:time"], ["LIVE_BOARD_NOTES", "live-board:notes"]
+      ["LIVE_BOARD_TIME", "live-board:time"], ["LIVE_BOARD_NOTES", "live-board:notes"],
+      ["LIVE_BOARD_PPT", "live-board:ppt"]
     ]) {
       const role = roles.get(code)!;
       assert.deepEqual([...role.permissionIds].sort(), ["live-board:view", extra].filter(Boolean).sort());
       await assert.rejects(access.updateRole(role.id, { permissionIds: ["conference:write"] }, roleEditor), /固定/);
     }
+    assert.equal(roles.get("LIVE_BOARD_PPT")!.name, "现场看板 · PPT 播放");
     assert.ok(![...operator().permissionIds].some(code => code.startsWith("live-board:")));
     assert.ok(!(await access.getAdminPermissions("scoped-admin")).includes("live-board:view"));
   });
@@ -113,12 +115,14 @@ describe("AdminAccessService authorization hardening", () => {
   it("does not take ownership of a pre-existing role when its code matches a board preset", async () => {
     const { access, roles, prisma } = roleFixture();
     await access.ensureBuiltInAccess();
-    const custom = roles.get("LIVE_BOARD_HOST")!;
-    custom.system = false;
-    custom.permissionIds = new Set(["conference:view"]);
-    await new AdminAccessService(prisma).ensureBuiltInAccess();
-    assert.equal(custom.system, false);
-    assert.deepEqual([...custom.permissionIds], ["conference:view"]);
+    for (const code of ["LIVE_BOARD_HOST", "LIVE_BOARD_PPT"]) {
+      const custom = roles.get(code)!;
+      custom.system = false;
+      custom.permissionIds = new Set(["conference:view"]);
+      await new AdminAccessService(prisma).ensureBuiltInAccess();
+      assert.equal(custom.system, false);
+      assert.deepEqual([...custom.permissionIds], ["conference:view"]);
+    }
   });
 
   it("adds board view to action grants and re-reads changed permissions for an assigned login", async context => {
@@ -139,7 +143,7 @@ describe("AdminAccessService authorization hardening", () => {
     assert.equal(data.admin.conferenceScopeMode, "ASSIGNED");
     assert.deepEqual(data.admin.conferenceIds, ["conference-owned"]);
     assert.deepEqual(data.admin.permissions?.sort(), ["live-board:time", "live-board:view"]);
-    for (const code of ["live-board:direct", "live-board:notes"]) {
+    for (const code of ["live-board:direct", "live-board:notes", "live-board:ppt"]) {
       await access.updateRole(operator().id, { permissionIds: [code, code] }, roleEditor);
       assert.deepEqual((await auth.getCurrentAdminFromToken(data.token)).permissions?.sort(), [code, "live-board:view"]);
     }
