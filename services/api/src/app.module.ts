@@ -7,6 +7,7 @@ import { CmsModule } from "./cms/cms.module";
 import { ConferencesModule } from "./conferences/conferences.module";
 import { GuestScheduleModule } from "./guest-schedule/guest-schedule.module";
 import { HealthController } from "./health.controller";
+import { LiveBoardModule } from "./live-board/live-board.module";
 import { MallModule } from "./mall/mall.module";
 import { MemberModule } from "./member/member.module";
 import { OrderLifecycleModule } from "./order-lifecycle/order-lifecycle.module";
@@ -23,7 +24,7 @@ import { JudgingModule } from "./judging/judging.module";
 import { ExternalCheckinModule } from "./external-checkin/external-checkin.module";
 
 @Module({
-  imports: [PrismaModule, JudgingModule, PaymentMerchantsModule, AdminModule, AuthModule, CartModule, CheckinModule, ExternalCheckinModule, CmsModule, ConferencesModule, GuestScheduleModule, InvitationsModule, CertificatesModule, MallModule, MemberModule, OrderLifecycleModule, PaymentsModule, PlatformModule, RegistrationModule, RegistrationsModule, WecomModule],
+  imports: [PrismaModule, LiveBoardModule, JudgingModule, PaymentMerchantsModule, AdminModule, AuthModule, CartModule, CheckinModule, ExternalCheckinModule, CmsModule, ConferencesModule, GuestScheduleModule, InvitationsModule, CertificatesModule, MallModule, MemberModule, OrderLifecycleModule, PaymentsModule, PlatformModule, RegistrationModule, RegistrationsModule, WecomModule],
   controllers: [HealthController]
 })
 export class AppModule {}

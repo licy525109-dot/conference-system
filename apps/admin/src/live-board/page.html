@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer"  content="no-referrer">
+<title>现场看板</title><link rel="icon" href="data:,">
+<style>/*STYLES*/</style>
+</head><body>
+<div id="app"></div>
+<dialog id="config"><form id="configForm" novalidate>
+<header class="cfgHead"><div id="cfgNav" class="row"></div><button type="button" id="closeConfig" class="square" aria-label="关闭设置">×</button></header>
+<section id="cfgContent"></section><footer class="cfgFoot"><span id="cfgError" role="alert"></span><span class="spacer"></span>
+<button type="button" id="cancelConfig">取消</button><button type="button" id="saveGo">保存并切到所选环节</button><button type="submit" class="primary" id="saveConfig">保存设置</button></footer>
+</form></dialog>
+<dialog id="mini"><form id="miniForm"></form></dialog>
+<div id="notice" role="status" hidden></div>
+<aside id="timeAlert" aria-label="发言计时提醒" hidden></aside>
+<script>
+'use strict';
+/*SCRIPTS*/
+</script>
+</body></html>

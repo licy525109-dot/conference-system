@@ -1,4 +1,8 @@
 export const ADMIN_PERMISSIONS = [
+  { code: "live-board:view", name: "查看看板及主持手卡", group: "现场看板" },
+  { code: "live-board:direct", name: "导演台全权管理（含计时、金句）", group: "现场看板" },
+  { code: "live-board:time", name: "计时举牌", group: "现场看板" },
+  { code: "live-board:notes", name: "编辑金句", group: "现场看板" },
   { code: "judging:view", name: "打开赛课评审工作台", group: "会议管理" },
   { code: "judging:config", name: "新建、复制、删除赛事及配置名单、场次、量表和手机页面", group: "会议管理" },
   { code: "judging:floor", name: "现场开关和核对评审任务", group: "会议管理" },

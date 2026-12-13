@@ -66,6 +66,11 @@ async function bootstrap() {
     response.setHeader("Cache-Control", "private, no-store");
     parseJudgingJson(request, response, next);
   });
+  const parseLiveBoardJson = express.json({ limit: "8mb" });
+  app.use("/api/admin/live-board", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
+    response.setHeader("Cache-Control", "private, no-store");
+    parseLiveBoardJson(request, response, next);
+  });
   const parseCertificateJson = express.json({ limit: "4mb" });
   app.use("/api/admin/certificates", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader("Cache-Control", "private, no-store");

@@ -29,8 +29,20 @@
           <el-select v-model="form.roleIds" multiple style="width: 100%">
             <el-option v-for="role in roles" :key="role.id" :label="role.enabled ? role.name : `${role.name}（已停用）`" :value="role.id" :disabled="!role.enabled" />
           </el-select>
+          <div v-if="offerBoardPresets" class="board-presets">
+            <span>仅使用现场看板，可选择岗位替换默认会议运营角色</span>
+            <div>
+              <el-button v-for="role in boardPresets" :key="role.id" size="small"
+                @click="form.roleIds = [role.id]">{{ role.name.replace('现场看板 · ', '') }}</el-button>
+            </div>
+          </div>
           <el-button v-if="invitationEditor && !form.roleIds.includes(invitationEditor.id)" link type="primary" @click="form.roleIds.push(invitationEditor.id)">添加邀请函编辑人员角色</el-button>
         </el-form-item>
+        <el-alert v-if="selectedPermissions.has('live-board:view')" class="account-alert" :closable="false" show-icon
+          :type="form.conferenceScopeMode === 'ASSIGNED' && !form.conferenceIds.length ? 'warning' : 'info'"
+          :title="form.conferenceScopeMode === 'ASSIGNED' && !form.conferenceIds.length
+            ? '尚未选择会议，该账号将看不到任何现场看板。'
+            : '现场看板使用下方会议范围。多个角色的操作权限会合并。'" />
         <el-form-item label="会议范围">
           <el-radio-group v-model="form.conferenceScopeMode" :disabled="!scopeAvailable">
             <el-radio-button value="ASSIGNED" :disabled="form.id === admin?.id">指定会议</el-radio-button>
@@ -93,6 +105,11 @@ const invitationChoicesReady = ref(false);
 const existingInvitations = ref<InvitationGrantOption[]>([]);
 const initialInvitations = ref("");
 const invitationEditor = computed(() => roles.value.find(role => role.code === 'INVITATION_EDITOR' && role.enabled));
+const boardPresets = computed(() => roles.value.filter(role =>
+  role.system && role.enabled && ["LIVE_BOARD_HOST", "LIVE_BOARD_DIRECT", "LIVE_BOARD_TIME", "LIVE_BOARD_NOTES"].includes(role.code)
+));
+const offerBoardPresets = computed(() => !form.id && boardPresets.value.length > 0 &&
+  (!form.roleIds.length || (form.roleIds.length === 1 && roles.value.some(r => r.code === 'CONFERENCE_OPERATOR' && r.id === form.roleIds[0]))));
 const selectedPermissions = computed(() => new Set(roles.value.filter(role => role.enabled && form.roleIds.includes(role.id)).flatMap(role => role.permissions.map(permission => permission.code))));
 const allInvitations = computed(() => form.conferenceScopeMode === 'ALL' && (selectedPermissions.value.has('invitation:access') || roles.value.some(role => form.roleIds.includes(role.id) && role.code === 'SUPER_ADMIN')));
 const invitationScopeChanged = computed(() => invitationScopeAvailable.value && (!form.id || initialInvitations.value !== invitationKey()));
@@ -248,6 +265,9 @@ function conferenceScopeText(row: AdminAccount) {
 </script>
 
 <style scoped>
+.board-presets { color: var(--el-text-color-secondary); font-size: 13px; margin-block: 6px; }
+.board-presets > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.board-presets :deep(.el-button) { margin-left: 0; }
 .account-alert { margin-bottom: 18px; }
 .choice-error { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .choice-error .el-alert { min-width: 0; }

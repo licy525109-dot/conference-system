@@ -1,0 +1,43 @@
+.handoff {
+  font-size: 0.94em;
+  background: var(--soft);
+  padding: 8px 20px;
+  color: var(--brand);
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.handoff span {
+  min-width: 105px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.handoff b {
+  font-variant-numeric: tabular-nums;
+}
+.budgetSteps {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.budgetSteps button {
+  padding: 7px 10px;
+}
+#budgetHint {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .handoff {
+    padding: 8px 14px;
+    font-size: 0.88em;
+    gap: 3px 10px;
+  }
+  .handoff span {
+    min-width: 120px;
+  }
+  .handoff button {
+    font-size: 12px;
+  }
+}

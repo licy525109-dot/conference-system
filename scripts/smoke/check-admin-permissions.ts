@@ -9,6 +9,7 @@ const allowedGroups = new Set([
   "控制台",
   "会议管理",
   "专属邀请函",
+  "现场看板",
   "订单交易",
   "营销活动",
   "通知中心",
@@ -27,6 +28,7 @@ const requiredPrefixes = [
   "registration",
   "guest-schedule",
   "invitation",
+  "live-board",
   "certificate",
   "checkin",
   "external-checkin",
@@ -122,6 +124,7 @@ function unique<T>(items: T[]): T[] {
 }
 
 function permissionMenuGroup(code: string): string {
+  if (code.startsWith("live-board:")) return "现场看板";
   if (code.startsWith("invitation:")) return "专属邀请函";
   const routeGroup = routeGroupByPermission(code);
   if (routeGroup) return routeGroup;

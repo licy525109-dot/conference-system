@@ -88,7 +88,7 @@
       </el-select>
       <el-button @click="logout">退出</el-button>
     </nav>
-    <el-main class="admin-main" :class="{ 'admin-main--focused': isFocusedWorkspace }">
+    <el-main class="admin-main" :class="{ 'admin-main--focused': isFocusedWorkspace, 'admin-main--live': currentRoute.path === '/live-board' }">
       <section v-if="!hasPermission(currentRoute.permission)" class="data-panel">
         <h2 class="page-title">无权限访问</h2>
         <p class="page-subtitle">当前账号没有打开该功能的权限，请联系超级管理员调整角色。</p>
@@ -265,6 +265,7 @@ onMounted(async () => {
   window.addEventListener("resize", updateNavigationOverflow);
   restoreExpandedGroups();
   expandCurrentGroup();
+  if (!hasPermission("theme:view")) return;
   try {
     const theme = await getTheme();
     const config = theme.config as Record<string, unknown>;
@@ -557,6 +558,7 @@ function setRouteVisibility(route: AdminRoute, visible: boolean) {
 </script>
 
 <style scoped>
+.admin-main.admin-main--live { display: flex; flex-direction: column; padding: 0; }
 .admin-shell.is-focused-workspace {
   height: 100vh;
   height: 100dvh;

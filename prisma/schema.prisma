@@ -739,6 +739,7 @@ model Conference {
   smartSheetConnection     WecomSmartSheetConnection?
   invitationCampaign       InvitationCampaign?
   certificateProjects      CertificateProject[]
+  liveBoard                LiveBoard?
 
   @@index([status])
   @@index([paymentMerchantId])
@@ -3152,4 +3153,21 @@ model JudgingAudit {
 
   @@index([eventId, createdAt])
   @@map("judging_audit")
+}
+
+model LiveBoard {
+  conferenceId   String     @id
+  conference     Conference @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
+  config         Json?
+  timing         Json?
+  notes          Json?
+  configVersion  Int        @default(0)
+  timingVersion  Int        @default(0)
+  notesVersion   Int        @default(0)
+  timeVisible    Boolean    @default(false)
+  notesVisible   Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@map("live_boards")
 }

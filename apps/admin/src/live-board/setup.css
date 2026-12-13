@@ -1,0 +1,90 @@
+.setup {
+  display: grid;
+  min-height: 95dvh;
+  place-items: center;
+  padding: 24px 16px;
+}
+.setup section {
+  width: min(100%, 590px);
+  background: var(--paper, #fff);
+  border: 1px solid #d7e5dc;
+  border-radius: 20px;
+  padding: clamp(20px, 5vw, 46px);
+  box-shadow: 0 14px 60px rgba(23, 62, 46, 0.05);
+}
+.setup .setupTitle {
+  display: flex;
+  gap: 10px;
+  color: #236348;
+  font-weight: 600;
+  align-items: center;
+  margin-bottom: 22px;
+}
+.setup h1 {
+  white-space: normal;
+  font-size: clamp(20px, 3vw, 29px);
+  line-height: 1.42;
+  letter-spacing: 0;
+  color: #112e22;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.setup p {
+  font-size: 15px;
+  line-height: 1.8;
+  color: #50675d;
+  margin: 14px 0 24px;
+}
+.setup .options {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.setup button,
+.setup .fileBtn {
+  padding: 0 19px;
+  min-height: 42px;
+  cursor: pointer;
+}
+.setup .fileBtn {
+  background: #14583e;
+  color: #fff;
+  border: 0;
+}
+.setup .fileBtn:focus-within {
+  outline: 3px solid #7dc1a3;
+}
+.setup .fileBtn input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.setup strong {
+  display: block;
+  margin-top: 12px;
+  font-size: 14px;
+  color: #9a2941;
+}
+body:not([data-role]) {
+  background: linear-gradient(145deg, #f5f8f5, #e8f1e9);
+}
+.tools:empty {
+  display: none;
+}
+dialog.decision {
+  width: min(92vw, 450px);
+  padding: 24px;
+}
+.decision h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.decision p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.8;
+  margin: 15px 0 24px;
+}
