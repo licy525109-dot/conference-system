@@ -32,6 +32,8 @@ const notes = { a: { draft: "草稿", original: "摘录", ok: false } };
 
 function setup() {
   const rows = new Map<string, Record<string, unknown>>();
+  // Deliberately reuse the registration conference ID to exercise namespace isolation.
+  const external = new Map<string, Record<string, unknown>>();
   const conferences = [{ id: "one", title: "第一场" }, { id: "two", title: "第二场" }];
   const prisma = {
     conference: {
@@ -39,6 +41,28 @@ function setup() {
         conferences.filter(c => !where.id || where.id.in.includes(c.id)),
       findUnique: ({ where }: { where: { id: string } }) => conferences.some(c => c.id === where.id)
         ? { liveBoard: rows.get(where.id) ?? null } : null
+    },
+    externalBoardMeeting: {
+      findMany: ({ where }: { where: { id?: { in: string[] } } }) =>
+        [...external.values()].filter(c => !where.id || where.id.in.includes(String(c.id))),
+      findUnique: ({ where }: { where: { id: string } }) => external.get(where.id) ?? null,
+      create: ({ data }: { data: { title: string } }) => {
+        if ([...external.values()].some(row => row.title === data.title)) {
+          throw new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" });
+        }
+        const id = external.size ? "two" : "one";
+        external.set(id, { id, configVersion: 0, timingVersion: 0, notesVersion: 0,
+          config: null, timing: null, notes: null, timeVisible: false, notesVisible: false, ...data });
+        return { id, title: data.title };
+      },
+      updateMany: ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const row = external.get(String(where.id));
+        if (!row || Object.entries(where).some(([k, v]) =>
+          k === "configVersion" && typeof v === "object" ? !row.configVersion : row[k] !== v)) return { count: 0 };
+        for (const [k, v] of Object.entries(data)) row[k] = k.endsWith("Version")
+          ? Number(row[k]) + (v as { increment: number }).increment : v;
+        return { count: 1 };
+      }
     },
     liveBoard: {
       create: ({ data }: { data: { conferenceId: string } }) => {
@@ -57,7 +81,11 @@ function setup() {
     },
     // Return the whole fake row, even for viewers, to test redaction in the response separately.
     $queryRaw: (_sql: TemplateStringsArray, ...params: unknown[]) => {
-      const id = String(params.at(-1));
+      const statement = Prisma.sql(_sql, ...params);
+      const id = String(statement.values.at(-1));
+      if (statement.text.includes('FROM "external_board_meetings" b WHERE b."id"')) {
+        return external.has(id) ? [external.get(id)] : [];
+      }
       if (!conferences.some(c => c.id === id)) return [];
       return [rows.get(id) ?? { configVersion: 0, timingVersion: 0, notesVersion: 0, timeVisible: false,
         notesVisible: false, config: null, timing: null, notes: null }];
@@ -154,5 +182,77 @@ describe("live board", () => {
     await assert.rejects(patch("timing", { sid: "s", live: { s: { ...timing.live.s, spent: "0" } } }), BadRequestException);
     await assert.rejects(patch("timing", { ...timing, config }), BadRequestException);
     await assert.rejects(patch("timing", timing, timer, -1), BadRequestException);
+  });
+});
+
+describe("external live board meetings", () => {
+  const all: CurrentAdmin = { ...director, conferenceScopeMode: "ALL" };
+  const scoped = (actor: CurrentAdmin): CurrentAdmin => ({ ...actor, conferenceIds: [], externalBoardIds: ["one"] });
+
+  it("limits creation to ALL directors and validates the configuration before any insert", async () => {
+    assert.deepEqual(Reflect.getMetadata(REQUIRED_ADMIN_PERMISSIONS, LiveBoardController.prototype.createExternal),
+      ["live-board:view", "live-board:direct"]);
+    const { service } = setup();
+    for (const who of [director, { ...director, permissions: ["*"] }, { ...viewer, conferenceScopeMode: "ALL" as const },
+      { ...all, permissions: ["live-board:direct"] }]) {
+      await assert.rejects(service.createExternal({ title: "年会" }, who), ForbiddenException);
+    }
+    for (const body of [{ title: " " }, { title: "年会", conferenceId: "one" }, { title: "年会", config: { ...config, sessions: [] } }]) {
+      await assert.rejects(service.createExternal(body, all), BadRequestException);
+    }
+    assert.equal((await service.list(all)).length, 2);
+    const response = await new LiveBoardController(service).createExternal({ title: " 年会 ", config }, { currentAdmin: all });
+    assert.deepEqual(response, { code: "OK", message: "ok", data: { id: "external:one", title: "年会" } });
+    await assert.rejects(service.createExternal({ title: "年会" }, all), ConflictException);
+    const read = await service.read("external:one", {}, all);
+    assert.deepEqual(read.config, config);
+    assert.equal(read.configVersion, 1);
+    assert.equal((await service.read("one", {}, all)).config, null);
+  });
+
+  it("separates grants and data even when both kinds of meeting have the same raw ID", async () => {
+    const { service, patch } = setup();
+    await patch("config", { ...config, name: "内部" });
+    await service.createExternal({ title: "外部", config }, all);
+    await service.createExternal({ title: "未授权" }, all);
+    assert.deepEqual(await service.list(scoped(viewer)), [{ id: "external:one", title: "外部" }]);
+    assert.deepEqual(await service.list(viewer), [{ id: "one", title: "第一场" }]);
+    assert.equal((await service.list(all)).length, 4);
+    await assert.rejects(service.read("external:two", {}, scoped(viewer)), ForbiddenException);
+    await assert.rejects(service.read("external:one", {}, { ...viewer, permissions: ["*"] }), ForbiddenException);
+    await assert.rejects(service.read("one", {}, scoped(director)), ForbiddenException);
+    await assert.rejects(service.read("external:missing", {}, all), NotFoundException);
+    await assert.rejects(service.read("external:external:one", {}, all), BadRequestException);
+    const data = { area: "timing", version: 0, data: timing };
+    await assert.rejects(service.patch("external:one", data, director), ForbiddenException);
+    await assert.rejects(service.patch("one", data, scoped(director)), ForbiddenException);
+    await service.patch("external:one", data, scoped(timer));
+    assert.deepEqual((await service.read("external:one", {}, scoped(viewer))).timing, timing);
+    assert.equal((await service.read("one", {}, viewer)).timing, null);
+  });
+
+  it("supports empty meetings, atomic initialization, hidden roles and a stable external title", async () => {
+    const { service } = setup();
+    const { id } = await service.createExternal({ title: "独立会议" }, all);
+    const start = await service.read(id, {}, scoped(viewer));
+    assert.deepEqual([start.config, start.configVersion, start.permissions.time], [null, 0, false]);
+    const save = (area: string, version: number, data: unknown, actor = scoped(director)) =>
+      service.patch(id, { area, version, data }, actor);
+    await assert.rejects(save("timing", 0, timing, scoped(timer)), ForbiddenException);
+    assert.equal((await save("config", 0, config)).version, 1);
+    await assert.rejects(save("config", 0, config), ConflictException);
+    await save("timing", 0, timing, scoped(timer));
+    await save("notes", 0, notes, scoped(writer));
+    await assert.rejects(save("timing", 0, timing, scoped(timer)), ConflictException);
+    assert.deepEqual((await service.read(id, {}, scoped(writer))).notes, notes);
+    assert.equal((await service.read(id, {}, scoped(timer))).notes, null);
+    await save("config", 1, { ...config, name: "更改看板标题", roleVisible: [true, true, false, false] });
+    await assert.rejects(save("notes", 1, notes, scoped(writer)), ForbiddenException);
+    await assert.rejects(save("timing", 1, timing, scoped(timer)), ForbiddenException);
+    const read = await service.read(id, { configVersion: "2" }, scoped(writer));
+    assert.equal("config" in read, false);
+    assert.equal(read.notes, null);
+    assert.deepEqual(read.timing, timing);
+    assert.deepEqual(await service.list(scoped(viewer)), [{ id, title: "独立会议" }]);
   });
 });

@@ -5,6 +5,7 @@ export interface CurrentAdmin {
   permissions?: string[];
   conferenceScopeMode?: "ALL" | "ASSIGNED";
   conferenceIds?: string[];
+  externalBoardIds?: string[];
 }
 
 export interface RequestWithCurrentAdmin {

@@ -68,6 +68,16 @@ describe("AdminJwtAuthGuard scoped route admission", () => {
     await assert.rejects(() => guardFor({ ...admin, conferenceScopeMode: undefined }).canActivate(context), ForbiddenException);
   });
 
+  it("requires account management to enumerate external board choices", async () => {
+    const permissionGuard = new AdminPermissionGuard(new Reflector());
+    for (const permissions of [["live-board:view", "live-board:direct"], ["system:role"], ["system:account"]]) {
+      const { context } = httpContext(AdminAccessController, AdminAccessController.prototype.externalBoardOptions);
+      await guardFor({ ...admin, conferenceScopeMode: "ALL", permissions }).canActivate(context);
+      if (permissions.includes("system:account")) assert.equal(permissionGuard.canActivate(context), true);
+      else assert.throws(() => permissionGuard.canActivate(context), ForbiddenException);
+    }
+  });
+
   it("allows an explicit ALL-scope admin to use existing admin routes", async () => {
     const actor = { ...admin, conferenceScopeMode: "ALL" as const };
     const { context, request } = httpContext(AdminManagementController, AdminManagementController.prototype.listConferences);
@@ -150,6 +160,18 @@ describe("AdminAuthService conference scope hydration", { concurrency: false }, 
     }
   });
 
+  it("reloads raw external board grants on the same token without granting registration access", async context => {
+    const { auth, token, state } = authFixture(context);
+    state.scope!.conferenceGrants = [];
+    state.scope!.externalBoardGrants = [{ externalBoardId: "annual" }];
+    const current = await auth.getCurrentAdminFromToken(token);
+    assert.deepEqual(current.externalBoardIds, ["annual"]);
+    assert.deepEqual(current.conferenceIds, []);
+    assert.throws(() => requireConferenceGrant(current, "annual"), ForbiddenException);
+    state.scope!.externalBoardGrants = [];
+    assert.deepEqual((await auth.getCurrentAdminFromToken(token)).externalBoardIds, []);
+  });
+
   it("fails closed to ASSIGNED with no grants if the scope row is absent", async context => {
     const { auth, token, state } = authFixture(context);
     state.scope = null;
@@ -206,14 +228,17 @@ function authFixture(context: TestContext) {
   });
   const state: {
     enabled: boolean; permissions: string[];
-    scope: { conferenceScopeMode: "ALL" | "ASSIGNED"; conferenceGrants: { conferenceId: string }[] } | null;
+    scope: { conferenceScopeMode: "ALL" | "ASSIGNED"; conferenceGrants: { conferenceId: string }[]; externalBoardGrants?: { externalBoardId: string }[] } | null;
   } = {
     enabled: true, permissions: [...ADMIN_PERMISSION_CODES, "*"],
     scope: { conferenceScopeMode: "ASSIGNED", conferenceGrants: [{ conferenceId: "granted" }] }
   };
-  const prisma = { adminUser: { async findUnique(args: { where: { id: string }; select: { conferenceScopeMode?: boolean } }) {
+  const prisma = { adminUser: { async findUnique(args: { where: { id: string }; select: { conferenceScopeMode?: boolean; externalBoardGrants?: unknown } }) {
     assert.equal(args.where.id, admin.id);
-    if (args.select.conferenceScopeMode) return structuredClone(state.scope);
+    if (args.select.conferenceScopeMode) {
+      assert.deepEqual(args.select.externalBoardGrants, { select: { externalBoardId: true } });
+      return structuredClone(state.scope);
+    }
     return { id: admin.id, username: admin.username, displayName: null, enabled: state.enabled };
   } } };
   const access = { getAdminPermissions: async () => [...state.permissions] };

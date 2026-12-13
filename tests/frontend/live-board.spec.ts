@@ -127,3 +127,127 @@ test("conference board separates access, synchronizes live time and preserves lo
   expect(errors).toEqual([]);
   await Promise.all([director, host, timer, editor].map((p) => p.page.close()));
 });
+
+test("external boards import config once, preserve a targeted link and never fall back to another event", async ({
+  page,
+}) => {
+  const base = process.env.BOARD_TEST_URL || "http://localhost:5174";
+  let scoped = false;
+  const meetings = [{ id: "registration", title: "报名会议示例" }];
+  const external = { id: "external:fixture", title: "外部专场" };
+  const cfg = {
+    name: external.title,
+    city: "",
+    tag: "",
+    art: false,
+    photos: true,
+    logo: "",
+    back: "",
+    brand: "#14583e",
+    accent: "#c42d62",
+    dark: false,
+    scale: 100,
+    artOpacity: 94,
+    roles: ["导演台", "主持人", "计时举牌", "金句编辑"],
+    roleVisible: [true, true, true, true],
+    alerts: [15, 10, 5, 3],
+    hold: 10,
+    early: "剩余",
+    due: "时间到",
+    over: "已超时",
+    cue: "",
+    sessions: [
+      {
+        id: "session-a",
+        date: "2026-12-01",
+        name: "上午场",
+        venue: "",
+        items: [
+          {
+            id: "opening",
+            title: "外部开场",
+            start: "09:00",
+            end: "09:15",
+            type: "分享",
+            ppt: false,
+            count: true,
+            remind: true,
+            speaker: "",
+            bio: "",
+            note: "",
+            script: "",
+            src: "",
+          },
+        ],
+      },
+    ],
+  };
+  const requests: string[] = [];
+  const creates: unknown[] = [];
+  await page.addInitScript(() => {
+    if (window.top === window) localStorage.setItem("conference_admin_token", "test-board-session");
+  });
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = decodeURIComponent(url.pathname);
+    const send = (data: unknown, status = 200) => route.fulfill({ status, json: { code: "OK", data } });
+    if (path.endsWith("/auth/me"))
+      return send({
+        admin: {
+          id: "admin",
+          username: "director",
+          permissions: ["live-board:view", "live-board:direct"],
+          conferenceScopeMode: scoped ? "ASSIGNED" : "ALL",
+          conferenceIds: [],
+          externalBoardIds: scoped ? ["fixture"] : [],
+        },
+      });
+    if (path.endsWith("/live-board")) return send(scoped ? [external] : meetings);
+    if (path.endsWith("/live-board/external") && route.request().method() === "POST") {
+      creates.push(route.request().postDataJSON());
+      meetings.push(external);
+      return send(external, 201);
+    }
+    if (path.includes("/live-board/")) {
+      requests.push(path.split("/").at(-1)!);
+      const isExternal = path.endsWith("/" + external.id);
+      return send({
+        config: isExternal ? cfg : null,
+        configVersion: isExternal ? 1 : 0,
+        timing: null,
+        notes: null,
+        timingVersion: 0,
+        notesVersion: 0,
+        serverTime: Date.now(),
+        permissions: { direct: true, time: true, notes: true },
+      });
+    }
+    return send({ items: [], config: {} });
+  });
+  await page.goto(base + "/#/live-board");
+  const createButton = page.getByRole("button", { name: "新建外部会议", exact: true });
+  await createButton.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input[type=file]").setInputFiles({
+    name: "board.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ version: 1, cfg })),
+  });
+  await expect(dialog.locator("input:not([type=file])").first()).toHaveValue(cfg.name);
+  await expect(dialog.getByRole("status")).toContainText("1 个场次 · 1 个环节 · 0 张照片");
+  await dialog.getByRole("button", { name: "创建并打开" }).click();
+  const frame = page.frameLocator("iframe[title=会议现场看板]");
+  await expect(frame.locator("#count")).toHaveText("15:00");
+  expect(creates).toEqual([{ title: external.title, config: cfg }]);
+  expect(new URLSearchParams(page.url().split("?").at(-1)).get("conferenceId")).toBe(external.id);
+  await page.reload();
+  await expect(frame.locator("h1")).toHaveText(cfg.name);
+  await expect(page.locator('optgroup[label="外部会议"] option')).toHaveText(external.title);
+  scoped = true;
+  await page.goto(base + "/?scope=testing#/live-board?conferenceId=external%3Amissing");
+  await expect(page.getByRole("combobox", { name: "选择会议" })).toBeEnabled();
+  await expect(page.getByText("链接中的会议不存在或当前账号未获授权。")).toBeVisible();
+  await expect(createButton).toHaveCount(0);
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(requests).not.toContain("external:missing");
+});

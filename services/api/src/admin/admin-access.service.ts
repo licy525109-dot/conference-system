@@ -183,6 +183,7 @@ export class AdminAccessService {
     const enabled = readOptionalBoolean(body, "enabled") ?? true;
     const roleIds = readStringArray(body.roleIds);
     const scope = await this.parseConferenceScope(body, true);
+    const externalBoardIds = await this.parseExternalBoardGrants(body) ?? [];
     const invitationIds = await this.parseInvitationGrants(body);
 
     const account = await catchUniqueConstraint(
@@ -194,6 +195,7 @@ export class AdminAccessService {
           enabled,
           conferenceScopeMode: scope!.mode,
           conferenceGrants: { create: scope!.ids.map(conferenceId => ({ conferenceId })) },
+          externalBoardGrants: { create: externalBoardIds.map(externalBoardId => ({ externalBoardId })) },
           invitationCampaigns: { create: (invitationIds ?? []).map(campaignId => ({ campaignId })) },
           roles: {
             create: roleIds.map((roleId) => ({ roleId }))
@@ -204,7 +206,7 @@ export class AdminAccessService {
       "用户名已存在"
     );
 
-    await this.writeAudit(admin, AuditAction.CREATE, "AdminUser", account.id, "Create admin account", { username, invitationCampaignIds: invitationIds ?? [] });
+    await this.writeAudit(admin, AuditAction.CREATE, "AdminUser", account.id, "Create admin account", { username, externalBoardIds, invitationCampaignIds: invitationIds ?? [] });
     return ok(formatAccount(account));
   }
 
@@ -213,6 +215,7 @@ export class AdminAccessService {
     const body = readObject(input);
     const roleIds = typeof body.roleIds === "undefined" ? undefined : readStringArray(body.roleIds);
     const scope = await this.parseConferenceScope(body, false);
+    const externalBoardIds = await this.parseExternalBoardGrants(body);
     const invitationIds = await this.parseInvitationGrants(body);
     if (id === admin.id && scope?.mode === "ASSIGNED") throw new BadRequestException("不能将当前登录账号改为会议授权账号");
     const data: Prisma.AdminUserUpdateInput = {
@@ -232,6 +235,7 @@ export class AdminAccessService {
       if (roleIds) {
         await tx.adminUserRole.deleteMany({ where: { adminUserId: id } });
       }
+      if (externalBoardIds !== null) await tx.adminExternalBoardGrant.deleteMany({ where: { adminUserId: id } });
       if (scope) await tx.adminConferenceGrant.deleteMany({ where: { adminUserId: id } });
       if (invitationIds) await tx.invitationCampaignMember.deleteMany({ where: { adminId: id } });
 
@@ -239,6 +243,9 @@ export class AdminAccessService {
         where: { id },
         data: {
           ...data,
+          ...(externalBoardIds !== null ? {
+            externalBoardGrants: { create: externalBoardIds.map(externalBoardId => ({ externalBoardId })) }
+          } : {}),
           ...(invitationIds ? { invitationCampaigns: { create: invitationIds.map(campaignId => ({ campaignId })) } } : {}),
           ...(scope ? { conferenceScopeMode: scope.mode, conferenceGrants: { create: scope.ids.map(conferenceId => ({ conferenceId })) } } : {}),
           ...(roleIds
@@ -255,6 +262,7 @@ export class AdminAccessService {
 
     await this.writeAudit(admin, AuditAction.UPDATE, "AdminUser", account.id, "Update admin account", {
       username: account.username,
+      ...(externalBoardIds !== null ? { externalBoardIds } : {}),
       ...(invitationIds ? { invitationCampaignIds: invitationIds } : {}),
       ...(scope ? { conferenceScopeMode: scope.mode, conferenceIds: scope.ids } : {})
     });
@@ -274,6 +282,24 @@ export class AdminAccessService {
       }
     });
     return ok({ items });
+  }
+
+  async externalBoardOptions() {
+    const items = await this.prisma.externalBoardMeeting.findMany({
+      select: externalBoardOptionSelect, orderBy: [{ createdAt: "desc" }, { id: "asc" }]
+    });
+    return ok({ items });
+  }
+
+  private async parseExternalBoardGrants(body: Record<string, unknown>) {
+    // A client editing other account fields must not revoke an unrelated grant.
+    if (body.externalBoardIds === undefined) return null;
+    const ids = [...new Set(readStringArray(body.externalBoardIds))];
+    if (ids.length > 1000) throw new BadRequestException("授权外部会议看板数量超出限制");
+    if (ids.length && await this.prisma.externalBoardMeeting.count({ where: { id: { in: ids } } }) !== ids.length) {
+      throw new BadRequestException("部分外部会议看板不存在，请刷新列表后重新选择");
+    }
+    return ids;
   }
 
   async invitationOptions() {
@@ -431,6 +457,8 @@ function formatCampaignGrant(campaign: Prisma.InvitationCampaignGetPayload<{ sel
       ? draft.title.trim() : campaign.conference?.title || "未命名邀请函" };
 }
 
+const externalBoardOptionSelect = { id: true, title: true } satisfies Prisma.ExternalBoardMeetingSelect;
+
 const accountSelect = {
   id: true,
   username: true,
@@ -438,6 +466,7 @@ const accountSelect = {
   enabled: true,
   conferenceScopeMode: true,
   conferenceGrants: { select: { conferenceId: true, conference: { select: { title: true } } } },
+  externalBoardGrants: { select: { externalBoard: { select: externalBoardOptionSelect } } },
   invitationCampaigns: { select: { campaign: { select: campaignGrantSelect } } },
   createdAt: true,
   updatedAt: true,
@@ -478,8 +507,12 @@ const roleSelect = {
 } satisfies Prisma.RoleSelect;
 
 function formatAccount(account: Prisma.AdminUserGetPayload<{ select: typeof accountSelect }>) {
+  const { externalBoardGrants, ...fields } = account;
+  const externalBoards = (externalBoardGrants ?? []).map(item => item.externalBoard);
   return {
-    ...account,
+    ...fields,
+    externalBoards,
+    externalBoardIds: externalBoards.map(item => item.id),
     roles: account.roles.map((item) => item.role),
     invitationCampaigns: (account.invitationCampaigns ?? []).map(item => formatCampaignGrant(item.campaign)),
     invitationCampaignIds: (account.invitationCampaigns ?? []).map(item => item.campaign.id),
