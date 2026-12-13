@@ -40,7 +40,7 @@
         <p class="paired" role="status">{{ status }}</p>
         <p v-if="target.ppt">将同步到<strong>「{{ target.title }}」</strong>{{ target.speaker ? ' · ' + target.speaker : '' }}</p>
         <p v-else>当前环节不使用 PPT。可关闭此窗口，切到演讲环节后再开启同步。</p>
-        <p>连接最长有效 8 小时。手动报页或更换文稿、环节会暂停同步。</p>
+        <p>开启同步前可在 WPS 试翻页，只有本机能看到预览。连接最长有效 8 小时。手动报页或更换文稿、环节会暂停同步。</p>
       </template>
       <p v-else class="warn" role="alert">{{ notice }}</p>
       <footer v-if="!creating">
@@ -78,10 +78,10 @@ const canStart = computed(() => props.online && props.target.ppt && current.valu
 const status = computed(() => {
   if (!props.online) return "看板离线";
   if (notice.value) return notice.value;
-  if (!props.target.ppt) return "WPS 已连接 · 待演讲";
   const frame = current.value;
   const pages = frame?.page ? `${frame.page} / ${frame.total}` : "等待放映";
-  const state = running.value ? "同步中" : paused.value || "已连接";
+  if (!props.target.ppt) return `WPS 预览 · ${pages} · 不报页`;
+  const state = running.value ? "同步中" : paused.value || "仅预览";
   return `WPS ${state} · ${pages}`;
 });
 

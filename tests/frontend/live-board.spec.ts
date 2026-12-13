@@ -140,6 +140,10 @@ test("conference board separates access, synchronizes live time and preserves lo
   show(8);
   await button("保留连接").click();
   await expect(button("开启同步")).toHaveCount(0);
+  await expect(source.locator(".wps-direct .signal")).toHaveText("WPS 预览 · 8 / 36 · 不报页");
+  show(12);
+  await expect(source.locator(".wps-direct .signal")).toContainText("12 / 36");
+  show(8);
   expect(state.slidesVersion).toBe(0);
   Object.assign(cfg.sessions[0].items[0], { ppt: true, pages: 30 });
   state.configVersion = Number(state.configVersion) + 1;
