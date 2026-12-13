@@ -29,6 +29,9 @@ code { overflow-wrap: anywhere; }
 .pairing p, label { font-size: 14px; line-height: 1.5; margin: 9px 0 13px; }
 .pairing input { display: block; width: 100%; padding: 11px; border: 1px solid #b8c8c0; border-radius: 8px; margin: 5px 0 12px; color: #183c2f; font: 600 22px/1.2 monospace; letter-spacing: .16em; text-transform: uppercase; }
 .pairing input:focus { outline: 2px solid #167952; }
+.pairing .images { display: flex; align-items: center; gap: 8px; cursor: pointer; margin-bottom: 4px; }
+.pairing .images input { margin: 0; width: 17px; height: 17px; accent-color: #105b41; }
+.pairing small { margin: 0 0 15px 25px; font-size: 13px; }
 .pairing button { width: 100%; }
 p.error { color: #a03029; }
 p.success { color: #0b6345; }

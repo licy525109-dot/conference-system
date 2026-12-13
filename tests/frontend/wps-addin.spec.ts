@@ -62,7 +62,7 @@ test("WPS add-in pairs in a dialog, reads actual page indexes and never sends do
   const xml = readFileSync("apps/admin/public/wps-live/ribbon.xml", "utf8");
   expect(xml).toContain('label="连接看板"');
   const names = Array.from(xml.matchAll(/on(?:Load|Action)="(\w+)"/g), m => m[1]);
-  expect(names).toHaveLength(4);
+  expect(names).toHaveLength(6);
   expect(await page.evaluate(list => list.every(name => typeof (window as any)[name] === "function"), names)).toBe(true);
   const popup = page.waitForEvent("popup");
   await page.evaluate(() => { (window as any).OnAddInLoad(); (window as any).OnBoardConnect(); });

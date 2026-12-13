@@ -5,20 +5,24 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <title>连接看板</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=frames">
 <script defer src="bridge.js"></script>
-<script defer src="connect.js"></script>
+<script defer src="connect.js?v=frames"></script>
 </head>
 <body class="pairing">
 <main>
   <h1>连接现场看板</h1>
-  <p>在「PPT 播放」岗点击「连接 WPS」，粘贴看板上的一次性配对码。</p>
+  <p>在「PPT 播放」岗点击「连接 WPS」，粘贴 3 分钟内有效的配对码。</p>
   <form id="form">
     <label for="code">10 位配对码</label>
     <input id="code" placeholder="XXXXX XXXXX" autocomplete="off" spellcheck="false" maxlength="25" autofocus required>
+    <div id="imageOptions" hidden>
+      <label class="images" for="images"><input type="checkbox" id="images">同步当前文稿的静态画面</label>
+      <small>勾选后，放映时会把当前页图片发送给配对的播放岗。播放岗另行发布后，获授权的岗位可见。结束放映或换文稿后自动关闭。</small>
+    </div>
     <button type="submit" id="pair">连接看板</button>
   </form>
-  <p role="status" id="message">配对码 3 分钟有效。仅同步页码和总页数，不传输文稿或画面。</p>
+  <p role="status" id="message">默认只同步页码和总页数。不会上传文稿、备注或桌面。</p>
   <button type="button" id="close" hidden>完成</button>
 </main>
 </body></html>

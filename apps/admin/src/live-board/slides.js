@@ -73,13 +73,120 @@ function slideConsole(m) {
   </section>`;
 }
 
+// Only the current slide lives in this view. Never serialize images into db, notes or exports.
+const slidePreview = document.createElement("button");
+slidePreview.type = "button";
+slidePreview.id = "slidePreview";
+slidePreview.setAttribute("aria-label", "放大 PPT 画面");
+slidePreview.setAttribute("aria-haspopup", "dialog");
+slidePreview.innerHTML = `
+  <span class="previewBar">${icon("screen")}<strong id="slideLabel"></strong>
+    <span id="slideNumber"></span><span class="previewExpand">${icon("fullscreen", 15)} 放大</span>
+  </span>
+  <span class="previewMedia"><span>正在更新画面…</span><img id="slideImage" alt="当前 PPT 画面" hidden></span>`;
+const thumb = q("img", slidePreview), zoom = $("slideZoom"), enlarged = $("zoomImage");
+const singleColumn = matchMedia("(max-width: 960px)");
+let currentFrame, waitingFrame;
+
+function canPreview(m) {
+  return !m.demo && !m.v.done && (role === 4 || !!m.a.ppt) && db.cfg.roleVisible[4] && db.cfg.frameRoles[4] &&
+    visibleRoles().includes(role) && db.cfg.frameRoles[role] === true;
+}
+
+function mountPreview() {
+  if (!currentFrame) return;
+  const rail = !singleColumn.matches && q(".rail");
+  const container = rail || q(".slideDesk") || q(".mainBox");
+  if (!container || slidePreview.parentElement === container) return;
+  if (rail) rail.prepend(slidePreview);
+  else if (container.querySelector(".stage")) container.querySelector(".stage").after(slidePreview);
+  else container.append(slidePreview);
+}
+singleColumn.addEventListener("change", mountPreview);
+
+function clearSlideFrame(pending = false) {
+  for (const image of [thumb, enlarged]) {
+    image.hidden = true;
+    image.removeAttribute("src");
+  }
+  // A page turn can arrive before its image. Keep the slot and the zoom dialog,
+  // but never show the previous page beside the new number.
+  if (pending && currentFrame) {
+    currentFrame.frameId = "";
+    currentFrame.image = "";
+    slidePreview.disabled = true;
+    put("zoomNumber", "");
+    put("slideNumber", "");
+    if (!waitingFrame) waitingFrame = setTimeout(() => clearSlideFrame(), 5000);
+    return;
+  }
+  clearTimeout(waitingFrame);
+  waitingFrame = currentFrame = undefined;
+  if (zoom.open) zoom.close();
+  slidePreview.remove();
+}
+
+function refreshPreview(m) {
+  if (!currentFrame) return;
+  const f = currentFrame;
+  if (!canPreview(m) || f.role !== role || f.sid !== m.s.id || f.itemId !== m.a.id ||
+      f.speaker !== m.a.speaker || f.title !== m.a.title) return clearSlideFrame();
+  mountPreview();
+  if (!f.private && (f.page !== m.pg || f.total !== m.n)) clearSlideFrame(true);
+  put("zoomNext", m.next ? "下一环节　" + [m.next.speaker, m.next.title].filter(Boolean).join(" · ") : "本场最后一个环节");
+}
+
+function receiveSlideFrame(f) {
+  if (!db || !f.frameId) return clearSlideFrame(f.pending === true);
+  const m = model();
+  if (!canPreview(m) || f.role !== role || f.sid !== m.s.id || f.itemId !== m.a.id ||
+      typeof f.private !== "boolean" || (f.private ? role !== 4 : f.page !== m.pg || f.total !== m.n) ||
+      !Number.isInteger(f.page) || !Number.isInteger(f.total) || f.page < 1 || f.page > f.total || f.total > 9999 ||
+      typeof f.image !== "string" || f.image.length > 350000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(f.image)) return;
+  clearTimeout(waitingFrame);
+  waitingFrame = undefined;
+  currentFrame = { ...f, speaker: m.a.speaker, title: m.a.title };
+  refreshPreview(m);
+  slidePreview.disabled = false;
+  const label = f.private ? "本机预览 · 未发布" : "正在放映";
+  put("slideLabel", label);
+  put("zoomLabel", label);
+  put("slideNumber", f.page + " / " + f.total);
+  put("zoomNumber", f.page + " / " + f.total);
+  for (const image of zoom.open ? [thumb, enlarged] : [thumb]) {
+    if (image.getAttribute("src") !== f.image) image.src = f.image;
+    image.hidden = false;
+  }
+}
+
+slidePreview.onclick = () => {
+  if (!currentFrame?.frameId || !canPreview(model())) return;
+  enlarged.src = currentFrame.image;
+  enlarged.hidden = false;
+  zoom.showModal();
+  tick();
+};
+$("closeZoom").onclick = () => zoom.close();
+zoom.onclick = (e) => {
+  if (e.target === zoom || e.target === enlarged) zoom.close();
+};
+zoom.onclose = () => {
+  enlarged.removeAttribute("src");
+  alertHost();
+};
+thumb.onerror = () => clearSlideFrame();
+
 let lastSlideContext, slideRevision = 0;
 function refreshSlides(m) {
   const { a, s, pg, n, demo } = m;
   const context = {
     type: "ppt-context", sid: s.id, itemId: a.id, speaker: a.speaker || "", title: a.title,
     ppt: !!a.ppt, basePages: a.pages || 0, page: pg, total: n, role, demo,
+    frameAllowed: canPreview(m),
+    frameAudience: db.cfg.roles.flatMap((name, i) => db.cfg.roleVisible[i] && db.cfg.frameRoles[i]
+      ? [name + (i === 1 ? "（所有看板账号）" : "")] : []),
   };
+  refreshPreview(m);
   const encoded = JSON.stringify(context);
   if (encoded !== lastSlideContext) {
     lastSlideContext = encoded;

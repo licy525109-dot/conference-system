@@ -60,6 +60,8 @@ function validateConfig(c: Obj) {
     && integer(c.scale, 85, 130) && integer(c.artOpacity, 0, 100), "看板样式无效");
   check(Array.isArray(c.roles) && [4, 5].includes(c.roles.length) && c.roles.every(text)
     && Array.isArray(c.roleVisible) && c.roleVisible.length === c.roles.length && c.roleVisible.every(x => typeof x === "boolean"), "岗位设置无效");
+  if (c.frameRoles !== undefined) check(Array.isArray(c.frameRoles) && c.frameRoles.length === 5
+    && c.frameRoles.every(x => typeof x === "boolean"), "PPT 画面岗位设置无效");
   check(Array.isArray(c.alerts) && c.alerts.every(x => integer(x, 1, 720)) && integer(c.hold, 1, 60), "计时提醒无效");
   if (c.logo !== "none") image(c.logo);
   image(c.back);

@@ -8,6 +8,10 @@
           <button id="GuanChaoLiveState" label="查看状态" onAction="OnBoardState"/>
           <button id="GuanChaoLiveStop" label="停止发送" onAction="OnBoardStop"/>
         </group>
+        <group id="GuanChaoLiveImages" label="静态预览">
+          <button id="GuanChaoLiveImagesOn" label="开启画面" onAction="OnImagesStart" screentip="将当前文稿放映页的静态图发给配对的播放岗"/>
+          <button id="GuanChaoLiveImagesOff" label="停止画面" onAction="OnImagesStop" screentip="停止发送图片，保留页码同步"/>
+        </group>
       </tab>
     </tabs>
   </ribbon>

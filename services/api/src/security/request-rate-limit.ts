@@ -27,9 +27,11 @@ interface Counter {
 
 const RULES: RateLimitRule[] = [
   { pattern: /^\/api\/live-board-wps\/pair\/?$/i, bucket: "wps-pair", methods: ["POST"], limit: 12, windowMs: 60_000 },
+  { pattern: /^\/api\/live-board-wps\/frame\/?$/i, bucket: "wps-frame", methods: ["POST"], limit: 240, windowMs: 60_000 },
+  { pattern: /^\/api\/admin\/live-board\/[^/]+\/wps\/view\/?$/i, bucket: "wps-view", methods: ["POST"], limit: 2400, windowMs: 60_000 },
   { pattern: /^\/api\/live-board-wps\/page\/?$/i, bucket: "wps-page", methods: ["POST"], limit: 900, windowMs: 60_000 },
   { pattern: /^\/api\/admin\/live-board\/[^/]+\/wps\/create\/?$/i, bucket: "wps-create", methods: ["POST"], limit: 20, windowMs: 60_000 },
-  { pattern: /^\/api\/admin\/live-board\/[^/]+\/wps\/(?:read|close)\/?$/i, bucket: "wps-read", methods: ["POST"], limit: 1200, windowMs: 60_000 },
+  { pattern: /^\/api\/admin\/live-board\/[^/]+\/wps\/(?:read|close|share)\/?$/i, bucket: "wps-read", methods: ["POST"], limit: 1200, windowMs: 60_000 },
   { pattern: /^\/api\/conferences\/[^/]+\/registration-(?:link|code)\/?$/, bucket: "conference-registration-entry", methods: ["POST", "GET"], limit: 120, windowMs: 60_000 },
   { pattern: /^\/api\/judging\/[^/]+\/entry\/[^/]+\/identify\/?$/i, bucket: "judging-name-match", methods: ["POST"], limit: 600, windowMs: 60_000 },
   { pattern: /^\/api\/external-checkins\/[^/]+\/images\/[^/]+\/?$/i, bucket: "external-checkin-image", methods: ["GET"], limit: 600, windowMs: 60_000 },

@@ -4,7 +4,7 @@ test.use({ viewport: { width: 1440, height: 960 } });
 test("conference board separates access, synchronizes live time and preserves local rehearsal", async ({
   browser,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(115000);
   const state: Record<string, unknown> = {
     config: null,
     timing: null,
@@ -17,6 +17,8 @@ test("conference board separates access, synchronizes live time and preserves lo
   };
   const writes: string[] = [];
   const wps = { status: "waiting", page: 0, total: 0, deck: "", seq: 0 };
+  let frameImage = "", publicId = "", showPictures = false;
+  const pictureId = () => showPictures && wps.page > 0 ? wps.seq.toString(16).padStart(32,"0") : "";
   let pairs = 0, closes = 0, expired = false;
   const show = (page: number, total = 36, deck = "aaaa1111aaaa1111") => {
     Object.assign(wps, { status: "connected", page, total, deck, seq: wps.seq + 1 });
@@ -50,6 +52,16 @@ test("conference board separates access, synchronizes live time and preserves lo
         });
       if (path.endsWith("/live-board")) return send([{ id: "meeting", title: "测试会议" }]);
       if (path.includes("/live-board/meeting/wps/")) {
+        const payload = route.request().postDataJSON();
+        if (path.endsWith("/view")) {
+          expect(["ppt", "direct"]).toContain(job);
+          const frameId = publicId && publicId === pictureId() ? publicId : "";
+          const agenda = (state.config as any).sessions[0];
+          return send({ frameId, ...(frameId && {
+            page: wps.page, total: wps.total, sid: agenda.id, itemId: agenda.items[0].id,
+            image: payload.known === frameId ? undefined : frameImage
+          }) });
+        }
         expect(job).toBe("ppt");
         expect(route.request().method()).toBe("POST");
         expect(route.request().headers().authorization).toBe("Bearer local-board-fixture");
@@ -57,14 +69,23 @@ test("conference board separates access, synchronizes live time and preserves lo
           expect(route.request().postDataJSON()).toEqual({});
           return send({ key: "fixture-" + ++pairs, code: "2ABCD34567", expiresIn: 180 });
         }
-        expect(route.request().postDataJSON()).toEqual({ key: "fixture-" + pairs });
+        expect(payload.key).toEqual("fixture-" + pairs);
+        if (path.endsWith("/share")) {
+          if (payload.frameId) {
+            expect(payload.version).toBe(state.slidesVersion);
+            expect(payload.frameId).toBe(pictureId());
+          }
+          publicId = payload.frameId;
+          return send({ shared: !!publicId });
+        }
         if (path.endsWith("/close")) {
           closes++;
           return send({ closed: true });
         }
         expect(path).toMatch(/\/read$/);
         if (expired) return route.fulfill({ status: 403, json: { message: "expired" } });
-        return send(wps);
+        const frameId = pictureId();
+        return send({ ...wps, frameId, image: frameId && payload.known !== frameId ? frameImage : undefined });
       }
       if (path.endsWith("/live-board/meeting")) {
         if (job === "time" && revoke) return route.fulfill({ status: 403, json: { message: "denied" } });
@@ -137,10 +158,26 @@ test("conference board separates access, synchronizes live time and preserves lo
   await expect(pairing).toContainText("「观潮会集」→「连接看板」");
   await button("复制配对码").click();
   await expect(pairing).toContainText(/已复制配对码|已选中/);
+  frameImage = await source.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 180;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#134e3b";
+    ctx.fillRect(0, 0, 320, 180);
+    ctx.fillStyle = "white";
+    ctx.font = "24px sans-serif";
+    ctx.fillText("WPS · 预览测试", 60, 100);
+    return canvas.toDataURL("image/jpeg");
+  });
+  showPictures = true;
   show(8);
   await button("保留连接").click();
   await expect(button("开启同步")).toHaveCount(0);
   await expect(source.locator(".wps-direct .signal")).toHaveText("WPS 预览 · 8 / 36 · 不报页");
+  await expect(desk.locator("#slideLabel")).toHaveText("本机预览 · 未发布");
+  await expect(desk.locator("#slideNumber")).toHaveText("8 / 36");
+  await expect(f.locator("#slidePreview")).toHaveCount(0);
+  expect(publicId).toBe("");
   show(12);
   await expect(source.locator(".wps-direct .signal")).toContainText("12 / 36");
   show(8);
@@ -174,12 +211,31 @@ test("conference board separates access, synchronizes live time and preserves lo
   await expect(desk.locator("#slidePage")).toHaveText("4");
   show(8);
   await expect(desk.locator("#slidePage")).toHaveText("8");
+  await expect(button("发布画面")).toBeEnabled();
+  expect(publicId).toBe("");
+  await button("发布画面").click();
+  await expect(source.getByRole("dialog", { name: "发布当前文稿画面" })).toContainText("导演台、PPT 播放");
+  await button("确认发布").click();
+  await expect(button("停止发布画面")).toBeVisible();
+  await expect(f.locator("#slideNumber")).toHaveText("8 / 36");
+  await f.getByRole("button", { name: "放大 PPT 画面" }).click();
+  await expect(f.locator("#zoomImage")).toBeVisible();
+  await director.page.setViewportSize({ width: 390, height: 844 });
+  await expect(f.locator("#zoomClock")).toBeVisible();
   show(17);
   await expect(f.locator("#pptValue")).toHaveText("17 / 36");
+  await expect(f.locator("#zoomNumber")).toHaveText("17 / 36");
+  await expect(f.locator("#zoomImage")).toBeVisible();
+  await f.locator("#closeZoom").click();
+  await expect(f.locator("#slidePreview")).toBeVisible();
+  await director.page.setViewportSize({ width: 1440, height: 960 });
   show(2);
   await expect(desk.locator("#slidePage")).toHaveText("2");
   await desk.getByRole("button", { name: "上一页" }).click();
   await expect(button("继续同步")).toBeVisible();
+  await expect.poll(() => publicId).toBe("");
+  showPictures = false;
+  await expect(f.locator("#slideImage")).toHaveCount(0);
   show(7);
   await expect(source.locator(".wps-direct .signal")).toContainText("7 / 36");
   await expect(f.locator("#pptValue")).toHaveText("1 / 36");
@@ -257,6 +313,9 @@ test("conference board separates access, synchronizes live time and preserves lo
   await timer.frame.locator("[data-act=start]").click();
   await expect(f.locator("#phase")).toHaveText("计时暂停");
   await f.locator("[data-act=roles]").click();
+  await expect(f.locator('[data-frame-role="0"]')).toBeChecked();
+  await expect(f.locator('[data-frame-role="1"]')).not.toBeChecked();
+  await f.locator('[data-frame-role="3"]').check();
   await f.locator('[data-role-visible="1"]').uncheck();
   await f.locator('[data-role-visible="4"]').uncheck();
   await f.locator("#saveConfig").click();

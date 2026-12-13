@@ -275,6 +275,7 @@ function tick() {
     v.done ? "实际用时" : waiting ? "本次时长" : left > 0 ? "剩余" : left === 0 ? db.cfg.due : db.cfg.over,
   );
   put("elapsed", waiting || v.done ? "" : (a.count ? "已讲 " : "已用 ") + duration(elapsed));
+  if ($("slideZoom").open) put("zoomClock", $("status").textContent + " " + $("count").textContent);
   if (m.transfer) put("gapClock", "转场 " + duration(now - v.readyAt));
   q(".stage").dataset.danger = waiting || v.done ? "ok" : left <= 0 ? "over" : left <= 300 ? "near" : "ok";
   $("fillBar").style.width = Math.min(100, (100 * elapsed) / full) + "%";

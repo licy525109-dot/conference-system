@@ -66,6 +66,10 @@ function validate(c) {
     [...c.roleVisible].some((v) => typeof v !== "boolean")
   )
     bad("岗位显示设置无效。");
+  if (c.frameRoles === undefined) c.frameRoles = [true, false, false, false, true];
+  if (!Array.isArray(c.frameRoles) || c.frameRoles.length !== 5 ||
+      [...c.frameRoles].some((v) => typeof v !== "boolean"))
+    bad("PPT 画面权限设置无效。");
   if (
     [c.brand, c.accent].some((i) => !/^#[0-9a-f]{6}$/i.test(i)) ||
     c.scale < 85 ||
@@ -156,9 +160,9 @@ function roleSettings(box) {
   <div class="rs-heading"><h2 id="rolesHeading">岗位显示</h2>
    <span id="rolesCount"></span><button type="button" id="showAllRoles">全部显示</button>
   </div>
-  <p class="rs-intro">账号只能进入已授权且开启的岗位。关闭计时、金句或 PPT 播放岗位将暂停相应专岗的写入权限，已有记录保留。</p>
+  <p class="rs-intro">勾选「画面」的岗位可查看当前幻灯片。关闭 PPT 播放岗的画面权限后，全场停止共享画面，页码仍可同步。<strong id="hostFrameScope">勾选主持人画面后，本场所有看板账号都能切到主持人查看。</strong></p>
   <div class="rs-list">
-   <div class="rs-head" aria-hidden="true"><span>岗位与职责</span><span>显示名称</span><span>看板入口</span></div>
+   <div class="rs-head" aria-hidden="true"><span>岗位与职责</span><span>显示名称</span><span>PPT 预览</span><span>看板入口</span></div>
    ${jobs
      .map(
        ([symbol, name, description], i) => `<div class="rs-row">
@@ -166,6 +170,9 @@ function roleSettings(box) {
      <div><strong>${name}</strong><small>${description}</small></div></div>
     <label class="rs-name"><span>显示名称</span>
      <input data-role="${i}" aria-label="${name}显示名称" maxlength="12" value="${esc(draft.roles[i])}"></label>
+    <label class="rs-frame">
+     <input type="checkbox" aria-label="${name}查看 PPT 画面" data-frame-role="${i}" ${i === 1 ? 'aria-describedby="hostFrameScope"' : ""}>画面
+    </label>
     <label class="rs-toggle">
      <span aria-hidden="true"></span>
      <input type="checkbox" role="switch" aria-label="显示${name}" data-role-visible="${i}" ${draft.roleVisible[i] ? "checked" : ""}>
@@ -177,6 +184,7 @@ function roleSettings(box) {
   <div class="rs-hint">${icon("screen", 18)}<span id="rolesHint" role="status"></span></div>
  </section>`;
   const switches = [...box.querySelectorAll("[data-role-visible]")];
+  const frames = [...box.querySelectorAll("[data-frame-role]")];
   const all = $("showAllRoles");
   function update() {
     const count = draft.roleVisible.filter(Boolean).length;
@@ -185,6 +193,8 @@ function roleSettings(box) {
     switches.forEach((el, i) => {
       el.checked = draft.roleVisible[i];
       el.previousElementSibling.textContent = el.checked ? "显示" : "隐藏";
+      frames[i].disabled = !el.checked;
+      frames[i].checked = el.checked && draft.frameRoles[i];
     });
     $("rolesHint").textContent =
       count === 0
@@ -194,6 +204,10 @@ function roleSettings(box) {
           : "只保留一个岗位时，切换栏会自动收起。全部关闭后，看板进入只读展示。";
   }
   switches.forEach((el, i) => {
+    frames[i].onchange = () => {
+      draft.frameRoles[i] = frames[i].checked;
+      dirty = true;
+    };
     el.onchange = () => {
       draft.roleVisible[i] = el.checked;
       dirty = true;

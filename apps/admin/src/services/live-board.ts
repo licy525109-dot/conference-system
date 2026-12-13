@@ -67,6 +67,9 @@ export function createExternalBoard(title: string, config?: object) {
 }
 
 export interface WpsTarget {
+  role: number;
+  frameAllowed: boolean;
+  frameAudience: string[];
   sid: string;
   itemId: string;
   title: string;
@@ -78,7 +81,18 @@ export interface WpsTarget {
   revision: number;
 }
 
+export interface SlideFrame {
+  frameId: string;
+  image: string;
+  page: number;
+  total: number;
+  sid: string;
+  itemId: string;
+}
+
 export interface WpsStatus {
+  frameId?: string;
+  image?: string;
   status: "waiting" | "connected" | "stale";
   page: number;
   total: number;
@@ -90,8 +104,18 @@ export function createWpsPair(id: string) {
   return request<{ key: string; code: string; expiresIn: number }>(`/${encodeURIComponent(id)}/wps/create`, {}, "POST", 10000);
 }
 
-export function readWpsPair(id: string, key: string) {
-  return request<WpsStatus>(`/${encodeURIComponent(id)}/wps/read`, { key }, "POST", 4500);
+export function readWpsPair(id: string, key: string, known?: string) {
+  return request<WpsStatus>(`/${encodeURIComponent(id)}/wps/read`, { key, known }, "POST", 4500);
+}
+
+export function shareWpsFrame(id: string, key: string, frameId: string, target: WpsTarget, version: number) {
+  return request<{ shared: boolean }>(`/${encodeURIComponent(id)}/wps/share`, {
+    key, frameId, sid: target.sid, itemId: target.itemId, version
+  }, "POST", 4000);
+}
+
+export function viewWpsFrame(id: string, role: number, known: string) {
+  return request<Partial<SlideFrame>>(`/${encodeURIComponent(id)}/wps/view`, { role, known }, "POST", 4000);
 }
 
 export function closeWpsPair(id: string, key: string) {
