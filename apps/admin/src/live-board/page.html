@@ -13,6 +13,14 @@
 <button type="button" id="cancelConfig">取消</button><button type="button" id="saveGo">保存并切到所选环节</button><button type="submit" class="primary" id="saveConfig">保存设置</button></footer>
 </form></dialog>
 <dialog id="mini"><form id="miniForm"></form></dialog>
+<dialog id="slideZoom" aria-labelledby="zoomLabel">
+  <header class="row">
+    <strong id="zoomLabel"></strong><span id="zoomNumber"></span>
+    <b id="zoomClock"></b><button type="button" id="closeZoom" aria-label="关闭放大画面">×</button>
+  </header>
+  <div class="zoomBody"><span>正在更新画面…</span><img id="zoomImage" alt="当前 PPT 画面" hidden></div>
+  <footer id="zoomNext"></footer>
+</dialog>
 <div id="notice" role="status" hidden></div>
 <aside id="timeAlert" aria-label="发言计时提醒" hidden></aside>
 <script>

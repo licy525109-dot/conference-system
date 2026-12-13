@@ -8,8 +8,8 @@
   margin-left: auto;
 }
 .roleSettings {
-  --rs-gap: clamp(16px, 3vw, 40px);
-  --rs-grid: minmax(265px, 1fr) minmax(160px, 30%) minmax(90px, 17%);
+  --rs-gap: clamp(14px, 2.5vw, 34px);
+  --rs-grid: minmax(210px, 1fr) minmax(132px, 26%) 80px 94px;
   max-width: 944px;
   margin: 0 auto;
   padding: clamp(24px, 4dvh, 42px) 34px;
@@ -46,6 +46,21 @@
   line-height: 1.65;
   font-size: 14px;
 }
+#hostFrameScope {
+  display: block;
+  color: var(--ink);
+  font-weight: 570;
+}
+.rs-frame {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 7px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.rs-frame input { padding: 0; cursor: inherit; }
+.rs-frame:has(:disabled) { color: var(--muted); cursor: default; }
 .rs-list {
   border-block: 1px solid var(--line);
 }
@@ -183,7 +198,7 @@
   .roleSettings {
     padding-inline: 18px;
     --rs-gap: 15px;
-    --rs-grid: minmax(234px, 1fr) minmax(155px, 28%) 90px;
+    --rs-grid: minmax(185px, 1fr) minmax(110px, 24%) 62px 90px;
   }
   .rs-job {
     gap: 10px;
@@ -229,10 +244,15 @@
     gap: 6px;
   }
   .rs-name {
-    grid-column: 1/-1;
+    grid-area: 2/1;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
+  }
+  .rs-frame {
+    grid-area: 2/2;
+    justify-self: end;
+    min-width: 60px;
   }
   .rs-name span {
     display: block;

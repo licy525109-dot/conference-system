@@ -19,7 +19,8 @@
       <button v-if="canCreate" type="button" :disabled="loading || dirty || creating" @click="createDialog?.showModal()">新建外部会议</button>
       <button v-if="active && ready" type="button" @click="copyLink">复制链接</button>
       <WpsDirect v-if="active && pptTarget" ref="direct" :key="generation"
-        :conference-id="active.id" :target="pptTarget" :online="!offline && !saveError" @read="reportPage" />
+        :conference-id="active.id" :target="pptTarget" :online="!offline && !saveError" :saved-version="savedSlideVersion"
+        @read="reportPage" @preview="onPreview" />
       <span class="board-state" role="status" :class="{ warn: offline || dirty, failed: saveError || accessLost }">
         {{ status }}
       </span>
@@ -82,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import WpsDirect from "../components/WpsDirect.vue";
 import boardDocument from "../live-board/document";
@@ -91,7 +92,7 @@ import { getAdminToken } from "../services/api";
 import {
   BoardRequestError, boardAreas, getBoardSnapshot, listBoardConferences, saveBoardArea,
   createExternalBoard, describeBoardConfig, readBoardConfig,
-  type WpsTarget, type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
+  viewWpsFrame, type SlideFrame, type WpsTarget, type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
 } from "../services/live-board";
 
 const panel = ref<HTMLElement>();
@@ -218,6 +219,7 @@ async function copyLink() {
 
 const permissionFor = { config: "direct", timing: "time", notes: "notes", slides: "ppt" } as const;
 const versions: BoardVersions = { configVersion: 0, timingVersion: 0, slidesVersion: 0, notesVersion: 0 };
+const savedSlideVersion = ref(-1);
 const pptTarget = shallowRef<WpsTarget>();
 const direct = ref<InstanceType<typeof WpsDirect>>();
 function reportPage(value: Pick<WpsTarget, "page" | "total">) {
@@ -245,8 +247,93 @@ const pendingNotes = computed(() => {
     .filter(Boolean).join("\n\n");
 });
 
+// Keep images out of the agenda, offline exports, and the general snapshot poll.
+let watching: WpsTarget | undefined;
+let preview: SlideFrame | undefined;
+let publicFrame: SlideFrame | undefined;
+let frameQuery = 0, frameTimer: number;
+let readingFrame = false;
+
+function displayFrame(value?: SlideFrame, privateOnly = false, pending = false) {
+  const target = watching;
+  const valid = !offline.value && !saveError.value && target?.frameAllowed && value &&
+    value.sid === target.sid && value.itemId === target.itemId && (privateOnly
+      ? target.role === 4
+      : value.page === target.page && value.total === target.total && target.ppt);
+  frame.value?.contentWindow?.postMessage(valid
+    ? { type: "ppt-frame", ...value, role: target.role, private: privateOnly }
+    : { type: "ppt-frame", frameId: "", pending }, "*");
+}
+
+function onPreview(value: SlideFrame | undefined, published: boolean, pending: boolean) {
+  if (watching?.role !== 4) return;
+  preview = value;
+  publicFrame = undefined;
+  ++frameQuery;
+  readingFrame = false;
+  displayFrame(value, !published, pending);
+}
+
+function clearFrames() {
+  ++frameQuery;
+  preview = publicFrame = undefined;
+  readingFrame = false;
+  displayFrame();
+}
+
+function setWatchTarget(info?: WpsTarget) {
+  const previous = watching;
+  watching = info;
+  if (!info || !previous || previous.sid !== info.sid || previous.itemId !== info.itemId ||
+      previous.role !== info.role || previous.speaker !== info.speaker || previous.title !== info.title ||
+      previous.basePages !== info.basePages || !info.frameAllowed || previous.ppt !== info.ppt) {
+    clearFrames();
+  } else if (info.page !== previous.page || info.total !== previous.total) {
+    ++frameQuery;
+    readingFrame = false;
+    if (publicFrame) displayFrame(undefined, false, true);
+    publicFrame = undefined;
+  }
+  void readPublished();
+}
+
+async function readPublished() {
+  const target = watching, id = active.value?.id;
+  if (preview || !target?.frameAllowed || !target.ppt || !id || readingFrame ||
+      offline.value || saveError.value || document.hidden) return;
+  const query = frameQuery;
+  readingFrame = true;
+  try {
+    const result = await viewWpsFrame(id, target.role, publicFrame?.frameId || "");
+    if (query !== frameQuery) return;
+    const { frameId, sid, itemId, page, total, image } = result;
+    if (frameId && publicFrame?.frameId === frameId) return;
+    if (frameId && sid === target.sid && itemId === target.itemId && page === target.page
+        && total === target.total && image?.startsWith("data:image/jpeg;base64,")) {
+      publicFrame = { frameId, sid, itemId, page, total, image };
+      displayFrame(publicFrame);
+    } else if (publicFrame) {
+      publicFrame = undefined;
+      displayFrame(undefined, false, true);
+    }
+  } catch {
+    if (query === frameQuery) {
+      publicFrame = undefined;
+      displayFrame();
+    }
+  } finally {
+    if (query === frameQuery) readingFrame = false;
+  }
+}
+
+watch([offline, saveError], () => {
+  if (offline.value || saveError.value) clearFrames();
+}, { flush: "sync" });
+
 function resetBoard() {
   generation.value++;
+  setWatchTarget();
+  savedSlideVersion.value = -1;
   pptTarget.value = undefined;
   window.clearTimeout(saveTimer);
   window.clearTimeout(readyTimer);
@@ -320,6 +407,7 @@ async function selectConference(id: string) {
     if (run !== generation.value) return;
     if (!validPermissions(snapshot.permissions)) return stopAccess();
     for (const area of boardAreas) versions[`${area}Version`] = snapshot[`${area}Version`];
+    savedSlideVersion.value = versions.slidesVersion;
     receivedAt = performance.now();
     showSummary(snapshot.config);
     initial.value = snapshot;
@@ -355,9 +443,10 @@ function onMessage(event: MessageEvent) {
   if (!ready.value || saveError.value) return;
   if (event.data?.type === "ppt-context") {
     const info = event.data;
-    pptTarget.value = snapshot.permissions.ppt && info.role === 4 && info.demo === false &&
-      typeof info.ppt === "boolean" && Number.isInteger(info.revision) && typeof info.sid === "string" && typeof info.itemId === "string"
-      ? info : undefined;
+    const valid = info.demo === false && Number.isInteger(info.role) && info.role >= 0 && info.role <= 4 &&
+      typeof info.ppt === "boolean" && Number.isInteger(info.revision) && typeof info.sid === "string" && typeof info.itemId === "string";
+    setWatchTarget(valid && info.frameAllowed === true ? info : undefined);
+    pptTarget.value = valid && snapshot.permissions.ppt && info.role === 4 ? info : undefined;
     return;
   }
   if (event.data?.type === "ppt-manual") {
@@ -376,6 +465,7 @@ function onMessage(event: MessageEvent) {
   const first = queued.get(area)?.first ?? now;
   // Keep only the latest full value per area. Sustained typing still flushes every 1.5s.
   const due = area === "notes" ? Math.min(now + 350, first + 1500) : now;
+  if (area === "slides") savedSlideVersion.value = -1;
   queued.set(area, { data, due, first });
   dirty.value = true;
   scheduleWrite();
@@ -402,6 +492,7 @@ async function writeNext() {
     if (!Number.isInteger(result.version) || result.version <= versions[key]) throw new Error();
     versions[key] = result.version;
     if (area === "config") showSummary(item.data);
+    if (area === "slides" && !queued.has("slides")) savedSlideVersion.value = result.version;
   } catch (error) {
     if (run !== generation.value) return;
     const status = error instanceof BoardRequestError ? error.status : 0;
@@ -470,7 +561,10 @@ async function poll() {
       }
     }
     if ("config" in result) showSummary(result.config);
-    if ("slides" in result) direct.value?.pause("其他设备已报页");
+    if ("slides" in result) {
+      direct.value?.pause("其他设备已报页");
+      savedSlideVersion.value = versions.slidesVersion;
+    }
     frame.value?.contentWindow?.postMessage({ type: "update", snapshot: result }, "*");
   } catch (error) {
     if (run === generation.value && !isDenied(error)) offline.value = true;
@@ -485,7 +579,7 @@ function onStorage() {
 
 function onVisibilityChange() {
   if (document.hidden && dirty.value) void writeNext();
-  else if (!document.hidden) void poll();
+  else if (!document.hidden) { void poll(); void readPublished(); }
 }
 
 // Logout clears the token before the app's hash changes. Keep pending edits in this tab.
@@ -547,6 +641,7 @@ onMounted(() => {
   window.addEventListener("hashchange", beforeRouteChange, true);
   document.addEventListener("fullscreenchange", onFullChange);
   pollTimer = window.setInterval(poll, 1500);
+  frameTimer = window.setInterval(readPublished, 1500);
   void loadConferences();
 });
 
@@ -559,6 +654,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("hashchange", beforeRouteChange, true);
   document.removeEventListener("fullscreenchange", onFullChange);
   window.clearInterval(pollTimer);
+  window.clearInterval(frameTimer);
   resetBoard();
   clearImport();
 });
@@ -659,7 +755,8 @@ onBeforeUnmount(() => {
 .board-create .create-error { color: #ac2937; }
 @media (max-width: 640px) {
   .board-bar { flex-wrap: wrap; }
-  .board-bar select { flex-basis: calc(100% - 120px); }
+  .board-bar select { min-width: 100px; flex: 1 1 100px; }
+  .board-bar .wps-direct { order: 1; flex: 1 0 100%; }
   .board-bar, .board-error { padding: 5px; gap: 6px; }
   .board-bar select, .live-board button { height: 38px; padding: 0 6px; font-size: 13px; }
   .board-state { font-size: 12px; gap: 4px; }

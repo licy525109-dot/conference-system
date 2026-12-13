@@ -201,12 +201,14 @@ window.addEventListener("message", (event) => {
   if (event.source !== parent || !event.data) return;
   const { type, snapshot } = event.data;
   if (type === "ppt-auto") return followSlides(event.data);
+  if (type === "ppt-frame") return receiveSlideFrame(event.data);
   if (type === "init" && !conference) conference = event.data.conference;
   else if (type !== "update" || !conference) return;
   try {
     sync(snapshot);
   } catch (error) {
     clearInterval(clockTimer);
+    clearSlideFrame();
     $("app").textContent = "无法载入看板，请重新加载。" + error.message;
   }
 });

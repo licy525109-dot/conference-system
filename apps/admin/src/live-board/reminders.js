@@ -25,7 +25,7 @@ document.addEventListener(
   true,
 );
 function alertHost() {
-  const host = $("mini").open ? $("mini") : $("config").open ? $("config") : document.body;
+  const host = $("slideZoom").open ? $("slideZoom") : $("mini").open ? $("mini") : $("config").open ? $("config") : document.body;
   if (timeAlert.parentElement !== host) host.append(timeAlert);
 }
 function alertRunFor(m) {

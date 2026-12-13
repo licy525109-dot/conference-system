@@ -66,6 +66,11 @@ async function bootstrap() {
     response.setHeader("Cache-Control", "private, no-store");
     parseJudgingJson(request, response, next);
   });
+  // Only the authenticated add-in frame endpoint needs a larger single-picture payload.
+  const parseFrame = express.json({ limit: "360kb" });
+  app.use("/api/live-board-wps/frame", (request: unknown, response: unknown, next: () => void) => {
+    parseFrame(request, response, next);
+  });
   const parseLiveBoardJson = express.json({ limit: "8mb" });
   app.use("/api/admin/live-board", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader("Cache-Control", "private, no-store");

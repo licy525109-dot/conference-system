@@ -189,6 +189,8 @@ describe("live board", () => {
       { ...config, back: "data:image/svg+xml;base64,PHN2Zz4=" },
       { ...config, logo: "data:image/png;base64,PHN2Zz4=" },
       { ...config, roleVisible: [true, false] },
+      { ...config, frameRoles: [true, false, false, false] },
+      { ...config, frameRoles: [true, 1, false, false, true] },
       { ...config, sessions: [{ ...config.sessions[0], items: [...config.sessions[0].items, { ...config.sessions[0].items[0], id: "b" }] }] }
     ]) await assert.rejects(patch("config", bad), BadRequestException);
     await patch("config", { ...config, assets: { logo: "", cover: "", heart: "", portraits: {} } });

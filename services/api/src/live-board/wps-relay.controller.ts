@@ -27,6 +27,18 @@ export class WpsAdminController {
     return ok(await this.service.read(id, body, request.currentAdmin!));
   }
 
+  @Post("share")
+  @HttpCode(200)
+  async share(@Param("conferenceId") id: string, @Body() body: unknown, @Req() request: RequestWithCurrentAdmin) {
+    return ok(await this.service.share(id, body, request.currentAdmin!));
+  }
+
+  @Post("view")
+  @HttpCode(200)
+  async view(@Param("conferenceId") id: string, @Body() body: unknown, @Req() request: RequestWithCurrentAdmin) {
+    return ok(await this.service.view(id, body, request.currentAdmin!));
+  }
+
   @Post("close")
   @HttpCode(200)
   async close(@Param("conferenceId") id: string, @Body() body: unknown, @Req() request: RequestWithCurrentAdmin) {
@@ -34,7 +46,7 @@ export class WpsAdminController {
   }
 }
 
-// The add-in has only a write-only, short-lived page channel. It never receives an admin identity.
+// The add-in has only a write-only, short-lived channel. It never receives an admin identity.
 @Controller("live-board-wps")
 export class WpsSenderController {
   constructor(private readonly service: WpsRelayService) {}
@@ -44,6 +56,13 @@ export class WpsSenderController {
   @Header("Cache-Control", "private, no-store")
   async pair(@Body() body: unknown) {
     return ok(await this.service.pair(body));
+  }
+
+  @Post("frame")
+  @HttpCode(200)
+  @Header("Cache-Control", "private, no-store")
+  async frame(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return ok(await this.service.frame(authorization, body));
   }
 
   @Post("page")

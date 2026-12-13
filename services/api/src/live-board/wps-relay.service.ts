@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { CurrentAdmin } from "../admin/current-admin";
 import { PrismaService } from "../prisma.service";
+import { checkFrameId, WpsFrames } from "./wps-frames";
 import { resolveBoard, rights } from "./live-board.service";
 
 const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -44,7 +45,11 @@ function pageInput(body: unknown) {
 export class WpsRelayService implements OnModuleInit, OnModuleDestroy {
   private cleanup?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService) {}
+  private sweep?: NodeJS.Timeout;
+  private readonly frames: WpsFrames;
+  constructor(private readonly prisma: PrismaService) {
+    this.frames = new WpsFrames(prisma);
+  }
 
   onModuleInit() {
     // Every access checks expiry. Cleanup is only for retention and tolerates concurrent workers.
@@ -53,10 +58,13 @@ export class WpsRelayService implements OnModuleInit, OnModuleDestroy {
     purge();
     this.cleanup = setInterval(purge, 5 * 60_000);
     this.cleanup.unref();
+    this.sweep = setInterval(() => this.frames.purge(), 2000);
+    this.sweep.unref();
   }
 
   onModuleDestroy() {
     clearInterval(this.cleanup);
+    clearInterval(this.sweep);
   }
 
   private async authorize(boardKey: string, admin: CurrentAdmin) {
@@ -68,6 +76,7 @@ export class WpsRelayService implements OnModuleInit, OnModuleDestroy {
       ? await this.prisma.externalBoardMeeting.findUnique({ where: { id }, select })
       : await this.prisma.liveBoard.findUnique({ where: { conferenceId: id }, select });
     if (!board?.configVersion || (!grant.direct && !board.pptVisible)) throw unavailable();
+    return board;
   }
 
   async create(boardKey: string, body: unknown, admin: CurrentAdmin) {
@@ -87,6 +96,7 @@ export class WpsRelayService implements OnModuleInit, OnModuleDestroy {
         "heartbeatAt" = NULL, "seq" = 0, "page" = 0, "total" = 0, "deck" = ''
       WHERE "wps_relays"."createdAt" <= ${new Date(now - 2000)}`;
     if (!count) throw new HttpException("请稍后再生成配对码", HttpStatus.TOO_MANY_REQUESTS);
+    this.frames.forget(boardKey, admin.id);
     return { key, code, expiresIn: pairTTL };
   }
 
@@ -122,25 +132,72 @@ export class WpsRelayService implements OnModuleInit, OnModuleDestroy {
       if (!await this.prisma.wpsRelay.findFirst({ where: active, select: { seq: true } })) throw unavailable();
       throw new ConflictException("页码序号已失效");
     }
+    this.frames.page(active.tokenHash, input);
+    return { accepted: true };
+  }
+
+  async frame(authorization: string | undefined, body: unknown) {
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
+    if (!token) throw unavailable();
+    fields(body, ["page", "total", "deck", "seq", "image"]);
+    const { image, ...position } = body;
+    await this.frames.upload(digest("token", token), pageInput(position), image);
     return { accepted: true };
   }
 
   async read(boardKey: string, body: unknown, admin: CurrentAdmin) {
-    await this.authorize(boardKey, admin);
+    const board = await this.authorize(boardKey, admin);
+    const wantFrame = !!body && typeof body === "object" && Object.hasOwn(body, "known");
+    fields(body, wantFrame ? ["key", "known"] : ["key"]);
+    const { known } = body;
+    if (wantFrame) checkFrameId(known);
+    const where = reader(boardKey, admin, { key: body.key });
     const record = await this.prisma.wpsRelay.findFirst({
-      where: reader(boardKey, admin, body), select: { page: true, total: true, deck: true, seq: true, heartbeatAt: true }
+      where, select: { page: true, total: true, deck: true, seq: true, heartbeatAt: true }
     });
     if (!record) throw unavailable();
     const { heartbeatAt, ...position } = record;
-    if (!heartbeatAt) return { status: "waiting", ...idle };
-    if (Date.now() - heartbeatAt.getTime() > staleMs) return { status: "stale", ...idle };
-    return { status: "connected", ...(record.page ? position : idle) };
+    const empty = wantFrame ? { frameId: "" } : {};
+    if (!heartbeatAt) return { status: "waiting", ...idle, ...empty };
+    if (Date.now() - heartbeatAt.getTime() > staleMs) return { status: "stale", ...idle, ...empty };
+    const preview = record.page && board.pptVisible && typeof known === "string"
+      ? this.frames.read(where.keyHash, position, board.configVersion, known) : empty;
+    return { status: "connected", ...(record.page ? position : idle), ...preview };
+  }
+
+  async share(boardKey: string, body: unknown, admin: CurrentAdmin) {
+    const grant = rights(admin);
+    resolveBoard(boardKey, admin);
+    fields(body, ["key", "frameId", "sid", "itemId", "version"]);
+    const { key, frameId, sid, itemId, version } = body;
+    checkFrameId(frameId);
+    if (frameId && !grant.ppt) throw unavailable();
+    if (typeof sid !== "string" || typeof itemId !== "string" || typeof version !== "number"
+      || (frameId && (!/^[a-zA-Z0-9-]{1,100}$/.test(sid) || !/^[a-zA-Z0-9-]{1,100}$/.test(itemId)
+        || !Number.isInteger(version) || version < 0 || version > 2147483647))) throw new BadRequestException("画面环节无效");
+    const { keyHash } = reader(boardKey, admin, { key });
+    return { shared: await this.frames.share(boardKey, admin.id, keyHash, frameId, sid, itemId, version) };
+  }
+
+  async view(boardKey: string, body: unknown, admin: CurrentAdmin) {
+    const grant = rights(admin);
+    resolveBoard(boardKey, admin);
+    fields(body, ["role", "known"]);
+    const { role, known } = body;
+    checkFrameId(known);
+    if (typeof role !== "number" || !Number.isInteger(role) || role < 0 || role > 4) {
+      throw new BadRequestException("岗位编号无效");
+    }
+    if (![grant.direct, true, grant.time, grant.notes, grant.ppt][role]) throw new ForbiddenException("无权使用此岗位");
+    return this.frames.view(boardKey, role, known);
   }
 
   async close(boardKey: string, body: unknown, admin: CurrentAdmin) {
     await this.authorize(boardKey, admin);
-    const { count } = await this.prisma.wpsRelay.deleteMany({ where: reader(boardKey, admin, body) });
+    const where = reader(boardKey, admin, body);
+    const { count } = await this.prisma.wpsRelay.deleteMany({ where });
     if (!count) throw unavailable();
+    this.frames.forget(boardKey, admin.id, where.keyHash);
     return { closed: true };
   }
 }
