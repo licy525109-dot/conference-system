@@ -1,6 +1,6 @@
 // An alert belongs to one clock run. Each window acknowledges its own popups.
 const newRunId = () => stamp().toString(36) + "-" + Math.random().toString(36).slice(2);
-const alertMinutes = (m) => db.cfg.alerts.filter((n) => n * 60 <= m.full);
+const alertMinutes = (m) => (m.s.alerts ?? db.cfg.alerts).filter((n) => n * 60 <= m.full);
 const timeAlert = $("timeAlert");
 let alertRun = null,
   visibleAlert = null,
@@ -81,6 +81,7 @@ function refreshTimeAlert(m) {
   if (
     stamp() >= visibleAlert.expires ||
     visibleAlert.person !== (m.a.speaker || m.a.type) ||
+    (visibleAlert.point > 0 && !alertMinutes(m).includes(visibleAlert.point / 60)) ||
     visibleAlert.title !== m.a.title
   ) {
     clearTimeAlert();
@@ -112,7 +113,7 @@ function updateTimeAlert(m) {
     r.pendingOver = 0;
     for (const n of r.seen) if (n < left) r.seen.delete(n);
     const point = left < 0 ? -1 : left;
-    if (seek === "button" || points.includes(left)) {
+    if (points.includes(left) || (seek === "button" && point === -1)) {
       r.seen.add(point);
       showTimeAlert(m, point);
     } else if (visibleAlert) clearTimeAlert();

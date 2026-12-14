@@ -77,6 +77,7 @@ function mountAgenda(container, cfg, opts) {
         <label>日期<input type="date" data-ag="date" required></label>
         <label>场次名称<input data-ag="name" required></label>
         <label>地点<input data-ag="venue" placeholder="会场或厅名"></label>
+        <label>本场提前提醒（分钟）<input data-ag="alerts" title="用逗号分隔，留空沿用全会设置。时间到和已超时始终保留。"></label>
       </div>
     </div>
     <div class="ag-body">
@@ -95,6 +96,8 @@ function mountAgenda(container, cfg, opts) {
     ["date", "name", "venue"].forEach((k) => {
       node(k).value = session[k] || "";
     });
+    node("alerts").placeholder = "默认 " + (cfg.alerts.join("、") || "仅到点及超时");
+    node("alerts").value = session.alerts?.join(", ") ?? "";
     node("delSession").disabled = sessions.length < 2;
     node("list").scrollTop = 0;
     showItem();
@@ -489,6 +492,12 @@ function mountAgenda(container, cfg, opts) {
     showSession();
   }
   node("sessions").onchange = (e) => selectSession(sessions[e.target.selectedIndex]);
+  node("alerts").oninput = (e) => {
+    const value = e.target.value.trim();
+    if (value) session.alerts = parseAlertMinutes(value);
+    else delete session.alerts;
+    dirty();
+  };
   for (const k of ["date", "name", "venue"])
     node(k).oninput = (e) => {
       session[k] = e.target.value;
