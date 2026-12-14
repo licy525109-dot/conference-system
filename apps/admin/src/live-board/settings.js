@@ -29,6 +29,9 @@ async function upload(file, kind) {
     fileBusy--;
   }
 }
+function parseAlertMinutes(value) {
+  return [...new Set(value.split(/[,，、\s]+/).filter(Boolean).map(Number))].sort((a, b) => b - a);
+}
 function validate(c) {
   const bad = (t) => {
       throw new Error(t);
@@ -107,6 +110,11 @@ function validate(c) {
     )
       bad("请检查场次名称、日期和环节。");
     ids.add(s.id);
+    if (s.alerts !== undefined) {
+      if (!Array.isArray(s.alerts) || !s.alerts.length || s.alerts.some((i) => !Number.isInteger(i) || i < 1 || i > 720))
+        bad(s.name + " 的提前提醒须为 1 至 720 的整数，用逗号分隔，留空沿用全会设置。");
+      s.alerts = [...new Set(s.alerts)].sort((a, b) => b - a);
+    }
     let prev = "";
     s.items.forEach((i, k) => {
       const err = (t) => bad(s.name + " 第 " + (k + 1) + " 项" + t);
@@ -282,8 +290,8 @@ function displayPanel(t) {
  </div></div>`;
     preview();
   } else if (t === "rules") {
-    box.innerHTML = `<div class="narrow columns"><h2>计时弹窗与举牌</h2><p>在「议程配置」中为每个环节勾选「计时弹窗」。各岗位都能收到提醒，关闭弹窗不影响计时。</p>
- <label class="field">剩余几分钟时提醒，逗号分隔<input data-opt="alerts" value="${esc(draft.alerts.join(", "))}"></label>
+    box.innerHTML = `<div class="narrow columns"><h2>计时弹窗与举牌</h2><p>在「议程配置」中为每个环节勾选「计时弹窗」。可单独填写「本场提前提醒」，留空沿用全会设置。各岗位都能收到提醒，关闭弹窗不影响计时。</p>
+ <label class="field">全会默认提前提醒（分钟，逗号分隔）<input data-opt="alerts" value="${esc(draft.alerts.join(", "))}"></label>
  <div class="pair">${text("hold", "弹窗显示秒数", "number", 'min="1" max="60" step="1"') + text("early", "提前提醒用语") + text("due", "到点用语") + text("over", "超时用语")}</div>
  <p>跳过超出发言时长的节点。时长刚好等于提醒分钟数时，开讲即提示。归零时弹出到点提醒，超时第 1 秒切换为超时弹窗，持续显示已超时长。每个节点只提醒一次，新提醒会替换前一条。</p>
  <h3>时间计算</h3><p>按实际开讲时间加上本次分配时长计算到点时间，暂停和转场单独统计。结束后下一位进入候场，早结束可提前，晚结束会顺延。保留原有议程空档。现场临时调时不改原议程，各场次独立估算。</p></div>`;
@@ -430,14 +438,7 @@ $("cfgContent").oninput = (e) => {
       el.type === "checkbox"
         ? el.checked
         : k === "alerts"
-          ? [
-              ...new Set(
-                el.value
-                  .split(/[,，、\s]+/)
-                  .filter(Boolean)
-                  .map(Number),
-              ),
-            ].sort((a, b) => b - a)
+          ? parseAlertMinutes(el.value)
           : ["range", "number"].includes(el.type)
             ? Number(el.value)
             : el.value;

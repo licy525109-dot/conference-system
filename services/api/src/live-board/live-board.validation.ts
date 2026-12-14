@@ -82,6 +82,9 @@ function validateConfig(c: Obj) {
   for (const s of c.sessions) {
     object(s);
     unique(s.id);
+    if (s.alerts !== undefined) {
+      check(Array.isArray(s.alerts) && s.alerts.length > 0 && s.alerts.every(x => integer(x, 1, 720)), "场次计时提醒无效");
+    }
     check(text(s.name) && validDate(s.date) && typeof s.venue === "string" && Array.isArray(s.items) && s.items.length, "场次信息无效");
     let lastEnd = "";
     for (const item of s.items) {

@@ -371,6 +371,7 @@ test("external boards import config once, preserve a targeted link and never fal
     sessions: [
       {
         id: "session-a",
+        alerts: [3],
         date: "2026-12-01",
         name: "上午场",
         venue: "",
@@ -457,6 +458,16 @@ test("external boards import config once, preserve a targeted link and never fal
   await page.reload();
   await expect(frame.locator("h1")).toHaveText(cfg.name);
   await expect(page.locator('optgroup[label="外部会议"] option')).toHaveText(external.title);
+  await frame.locator("[data-act=agenda]").first().click();
+  await expect(frame.getByLabel("本场提前提醒（分钟）")).toHaveValue("3");
+  await frame.locator("#cancelConfig").click();
+  await frame.locator("[data-act=mode]").click();
+  await expect(frame.locator('.rehearsal [data-act^="jump:"]')).toHaveText(["剩 3 分", "时间到", "已超时"]);
+  for (const [after, point] of [[720, 180], [900, 0], [1020, -1]]) {
+    await frame.locator('[data-act="jump:' + after + '"]').click();
+    await expect(frame.locator("#timeAlert")).toHaveAttribute("data-point", String(point));
+    await frame.locator("[data-dismiss]").click();
+  }
   scoped = true;
   await page.goto(base + "/?scope=testing#/live-board?conferenceId=external%3Amissing");
   await expect(page.getByRole("combobox", { name: "选择会议" })).toBeEnabled();

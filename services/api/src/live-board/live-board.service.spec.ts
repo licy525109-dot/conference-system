@@ -180,6 +180,18 @@ describe("live board", () => {
     await assert.rejects(patch("notes", notes), ConflictException);
   });
 
+  it("preserves session reminder overrides without changing conference defaults", async () => {
+    const { patch, service } = setup();
+    const withAlerts = (alerts: unknown) => ({ ...config, sessions: [{ ...config.sessions[0], alerts }] });
+    for (const invalid of [null, "3", [], [0], [-1], [1.5], [721], [3, "5"]]) {
+      await assert.rejects(patch("config", withAlerts(invalid)), BadRequestException);
+    }
+    await patch("config", withAlerts([3]));
+    assert.deepEqual((await service.read("one", {}, viewer)).config, withAlerts([3]));
+    await patch("config", config, director, 1);
+    assert.deepEqual((await service.read("one", {}, viewer)).config, config);
+  });
+
   it("rejects unsafe images, prototype keys, malformed clocks and overlapping items", async () => {
     const { patch } = setup();
     for (const bad of [

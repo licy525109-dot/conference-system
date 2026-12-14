@@ -277,7 +277,8 @@ function tick() {
   put("elapsed", waiting || v.done ? "" : (a.count ? "已讲 " : "已用 ") + duration(elapsed));
   if ($("slideZoom").open) put("zoomClock", $("status").textContent + " " + $("count").textContent);
   if (m.transfer) put("gapClock", "转场 " + duration(now - v.readyAt));
-  q(".stage").dataset.danger = waiting || v.done ? "ok" : left <= 0 ? "over" : left <= 300 ? "near" : "ok";
+  const near = m.s.alerts ? alertMinutes(m).some((n) => n <= 5 && left <= n * 60) : left <= 300;
+  q(".stage").dataset.danger = waiting || v.done ? "ok" : left <= 0 ? "over" : near ? "near" : "ok";
   $("fillBar").style.width = Math.min(100, (100 * elapsed) / full) + "%";
   put("actual", (demo ? "模拟" : "实际") + label + " " + (waiting ? "--:--:--" : clock(start, true)));
   put(
@@ -310,9 +311,9 @@ function tick() {
           ? "计时已暂停"
           : left <= 0
             ? "请留意导演的交接信号"
-            : left <= 180
+            : near && left <= 180
               ? "准备接话"
-              : left <= 300
+              : near
                 ? "核对下一位串词"
                 : "留意分享进度",
   );
