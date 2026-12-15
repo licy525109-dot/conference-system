@@ -136,6 +136,15 @@ test("conference board separates access, synchronizes live time and preserves lo
   ]) {
     await f.locator('[data-act="jump:' + after + '"]').click();
     await expect(f.locator("#timeAlert")).toHaveAttribute("data-point", String(point));
+    await expect(f.locator("#deadline")).toHaveText("预计结束 09:30:00");
+    const estimate = f.locator("#sessionEstimate");
+    if (after === 1920) {
+      await expect(estimate).toHaveClass(/late/);
+      await expect(estimate).toHaveText("目前总超时 2 分钟，预计 09:32 结束");
+    } else {
+      await expect(estimate).not.toHaveClass(/late/);
+      await expect(estimate).toHaveText("目前按计划，预计 09:30 结束");
+    }
     await f.locator("[data-dismiss]").click();
   }
   await f.locator("[data-act=mode]").click();
