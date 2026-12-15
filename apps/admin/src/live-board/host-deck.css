@@ -1,0 +1,103 @@
+.hostDeck {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.hostDeck [hidden], .hostDeck :is([role=status],.hdText,.hdMeta):empty { display: none; }
+.hostDeck .hdSwitch, .hostDeck .hdRow, .hostDeck .hdTurn, .hostDeck .hdTurn label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hostDeck .hdSwitch { background: var(--paper); padding: 4px; border-radius: 11px; }
+.hostDeck .hdSwitch button {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.hostDeck .hdSwitch button[aria-pressed=true] {
+  background: var(--surface);
+  color: var(--brand);
+  border-color: var(--line);
+}
+.hostDeck .hdMeta {
+  color: var(--brand);
+  display: block;
+  padding: 9px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.hostDeck .hdWarning { color: var(--accent); }
+.hostDeck .hdRow { flex-wrap: wrap; }
+.hostDeck [data-deck=review] .hdRow { margin-top: 10px; }
+.hostDeck .hdScreen { width: 100%; display: grid; grid-template-columns: 100%; gap: 10px; }
+.hostDeck [data-deck=zoom] {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16/9;
+  width: 100%;
+  padding: 0;
+  background: #112f27;
+  color: #fafbf8;
+  border: none;
+  cursor: zoom-in;
+}
+.hostDeck [data-deck=card]:empty { display: none; }
+.hostDeck [data-deck=card] {
+  white-space: pre-wrap;
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 16px;
+  line-height: 1.6;
+  max-height: 100%;
+  overflow: hidden;
+}
+.hostDeck [data-deck=image] { display: block; height: 100%; width: 100%; object-fit: contain; }
+.hostDeck [data-deck=zoomText] {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: #041f19cc;
+  color: white;
+}
+.hostDeck .hdTurn { justify-content: space-between; flex-wrap: wrap; }
+.hostDeck .hdTurn button { padding: 6px 10px; min-height: 40px; }
+.hostDeck .hdTurn input { width: 56px; font-size: 16px; text-align: center; padding: 6px; appearance: textfield; }
+.hostDeck .hdTurn input::-webkit-inner-spin-button { appearance: none; }
+.hostDeck .hdText {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.75;
+  max-height: 14em;
+  overflow: auto;
+  user-select: text;
+}
+.hostDeck .hdExpanded {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: auto;
+  padding: 14px;
+  background: var(--surface);
+}
+.hostDeck .hdExpanded .hdScreen { max-width: 1280px; margin: 0 auto; }
+.hostDeck .hdExpanded [data-deck=zoom] {
+  height: min(70dvh, 72vw);
+  min-height: 170px;
+  aspect-ratio: auto;
+  cursor: zoom-out;
+}
+.hostDeck .hdExpanded [data-deck=card], .hostDeck .hdExpanded .hdText { font-size: 18px; }
+.hostDeck .hdExpanded .hdText { max-height: none; }

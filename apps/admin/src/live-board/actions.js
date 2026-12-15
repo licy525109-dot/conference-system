@@ -143,6 +143,8 @@ document.addEventListener("click", async (e) => {
     return;
   if (["quotes", "line", "approved"].includes(k) && !(permissions.direct || permissions.notes)) return;
   switch (k) {
+    case "hostDesk":
+      return hostDesk.open();
     case "tab":
       return displayPanel(arg);
     case "theme":

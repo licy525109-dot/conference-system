@@ -91,7 +91,7 @@ import { useAdminSession } from "../stores/admin-session";
 import { getAdminToken } from "../services/api";
 import {
   BoardRequestError, boardAreas, getBoardSnapshot, listBoardConferences, saveBoardArea,
-  createExternalBoard, describeBoardConfig, readBoardConfig,
+  createExternalBoard, describeBoardConfig, readBoardConfig, requestHostDesk,
   viewWpsFrame, type SlideFrame, type WpsTarget, type BoardArea, type BoardConference, type BoardPermissions, type BoardSnapshot, type BoardVersions
 } from "../services/live-board";
 
@@ -108,11 +108,14 @@ const offline = ref(false);
 const accessLost = ref(false);
 const saveError = ref("");
 const retryable = ref(false);
-const dirty = ref(false);
+const hostDirty = ref(false);
+const boardDirty = ref(false);
+const dirty = computed(() => boardDirty.value || hostDirty.value);
 const isFull = ref(false);
 const status = computed(() => {
   if (accessLost.value) return "访问已停止";
   if (saveError.value) return "保存异常";
+  if (hostDirty.value) return "主持稿待保存";
   if (dirty.value) return "待保存";
   if (offline.value) return "同步中断";
   if (ready.value) return "已同步";
@@ -340,7 +343,7 @@ function resetBoard() {
   initial.value = undefined;
   configSummary.value = "";
   active.value = undefined;
-  ready.value = offline.value = dirty.value = polling = false;
+  ready.value = offline.value = boardDirty.value = hostDirty.value = polling = false;
   sending = undefined;
   queued.clear();
   saveError.value = "";
@@ -411,6 +414,13 @@ async function selectConference(id: string) {
     receivedAt = performance.now();
     showSummary(snapshot.config);
     initial.value = snapshot;
+    if (!snapshot.permissions.direct && snapshot.permissions.host === undefined) {
+      void requestHostDesk(id, "access", {}).then(result => {
+        if (run !== generation.value || initial.value !== snapshot || result.allowed !== true) return;
+        snapshot.permissions.host = true;
+        if (ready.value) frame.value?.contentWindow?.postMessage({ type: "host-access" }, "*");
+      }).catch(() => { /* The live board remains available if the separate workspace is unavailable. */ });
+    }
     readyTimer = window.setTimeout(() => {
       if (run !== generation.value || ready.value) return;
       initial.value = undefined;
@@ -441,6 +451,30 @@ function onMessage(event: MessageEvent) {
     return;
   }
   if (!ready.value || saveError.value) return;
+  if (event.data?.type === "host-dirty") {
+    hostDirty.value = event.data.value === true;
+    return;
+  }
+  if (event.data?.type === "host-request") {
+    const { seq, action, body } = event.data;
+    if (!Number.isSafeInteger(seq) || !body || typeof body !== "object" || Array.isArray(body) ||
+        !["read", "save", "deck", "page", "ai"].includes(action) ||
+        !(snapshot.permissions.direct || snapshot.permissions.host) || accountToken !== getAdminToken()) return;
+    const run = generation.value;
+    const reply = (result: object) => {
+      if (run === generation.value && accountToken === getAdminToken() && frame.value?.contentWindow === child) {
+        child.postMessage({ type: "host-response", seq, ...result }, "*");
+      }
+    };
+    void requestHostDesk(active.value.id, action, body).then(data => reply({ data })).catch(error => {
+      if (run !== generation.value) return;
+      if (error instanceof BoardRequestError && error.status === 401) return stopAccess();
+      reply(error instanceof BoardRequestError
+        ? { error: error.message, status: error.status }
+        : { error: "网络异常，请检查连接后重试", status: 0 });
+    });
+    return;
+  }
   if (event.data?.type === "ppt-context") {
     const info = event.data;
     const valid = info.demo === false && Number.isInteger(info.role) && info.role >= 0 && info.role <= 4 &&
@@ -467,7 +501,7 @@ function onMessage(event: MessageEvent) {
   const due = area === "notes" ? Math.min(now + 350, first + 1500) : now;
   if (area === "slides") savedSlideVersion.value = -1;
   queued.set(area, { data, due, first });
-  dirty.value = true;
+  boardDirty.value = true;
   scheduleWrite();
 }
 
@@ -513,7 +547,7 @@ async function writeNext() {
   } finally {
     if (run === generation.value) {
       sending = undefined;
-      dirty.value = queued.size > 0;
+      boardDirty.value = queued.size > 0;
       scheduleWrite();
       if (versions.slidesVersion === -1) void poll();
     }
@@ -527,7 +561,7 @@ function retrySave() {
 
 function discardAndReload() {
   if (!window.confirm("放弃本机未保存的修改，载入最新现场进度？")) return;
-  dirty.value = false;
+  boardDirty.value = hostDirty.value = false;
   void loadConferences();
 }
 
@@ -565,6 +599,7 @@ async function poll() {
       direct.value?.pause("其他设备已报页");
       savedSlideVersion.value = versions.slidesVersion;
     }
+    result.permissions.host = permissions.host;
     frame.value?.contentWindow?.postMessage({ type: "update", snapshot: result }, "*");
   } catch (error) {
     if (run === generation.value && !isDenied(error)) offline.value = true;
@@ -591,7 +626,7 @@ function beforeLogout(event: MouseEvent) {
   event.preventDefault();
   event.stopImmediatePropagation();
   void writeNext();
-  ElMessage.warning("请等待现场看板保存完成后再退出。");
+  ElMessage.warning(hostDirty.value ? "请先保存或放弃主持稿修改。" : "请等待现场看板保存完成后再退出。");
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
@@ -613,7 +648,7 @@ function beforeRouteChange(event: HashChangeEvent) {
   event.stopImmediatePropagation();
   history.replaceState(history.state, "", event.oldURL);
   void writeNext();
-  if (!saveError.value) ElMessage.warning("请等待现场看板保存完成后再离开。");
+  if (!saveError.value) ElMessage.warning(hostDirty.value ? "请先保存或放弃主持稿修改。" : "请等待现场看板保存完成后再离开。");
 }
 
 async function toggleFull() {

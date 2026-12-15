@@ -64,6 +64,8 @@ function stage(m) {
  <div class="stageBody">
  <div class="stageBanner"><span class="phaseMark"><span class="liveDot"></span><span id="phase"></span></span>
  <span>第 ${pad(idx + 1)} 项</span>${a.speaker ? `<span class="sep"></span><span>${esc(a.type)}</span>` : ""}
+ ${!demo && (role === 0 || role === 1) && (permissions.direct || permissions.host)
+    ? btn("hostDesk", icon("mic", 16) + "主持工作台", "hd-open") : ""}
  ${role === 0 && !demo ? btn("edit:" + a.id, icon("edit", 15) + "编辑", "ghost", `aria-label="编辑当前环节"`) : ""}</div>
  <div class="heroTitle">${face(a, "featured")}<div>
  <h2 class="${speaker.length > 12 ? "many" : ""}">${esc(speaker)}</h2>
@@ -324,6 +326,7 @@ function tick() {
     $("scrub").value = elapsed;
     put("played", duration(elapsed));
   }
+  hostDesk.tick(m);
   updateTimeAlert(m);
 }
 function refreshNotes(lines) {

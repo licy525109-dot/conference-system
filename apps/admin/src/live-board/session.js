@@ -200,6 +200,11 @@ function sync(snapshot) {
 window.addEventListener("message", (event) => {
   if (event.source !== parent || !event.data) return;
   const { type, snapshot } = event.data;
+  if (type === "host-access" && db) {
+    permissions.host = true;
+    if (role === 1) render(false);
+    return;
+  }
   if (type === "ppt-auto") return followSlides(event.data);
   if (type === "ppt-frame") return receiveSlideFrame(event.data);
   if (type === "init" && !conference) conference = event.data.conference;
