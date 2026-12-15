@@ -47,6 +47,14 @@ function head(m) {
  <div class="timeZone"><span class="mode ${demo ? "" : "real"}">${demo ? "预演" : "现场"}</span><time id="clock"></time>${canDirect() ? btn("mode", icon("swap", 14) + `<span>${demo ? "切换现场" : "切换预演"}</span>`, "link") : ""}</div>
  </section>`;
 }
+// A corrupt upload should never leave a broken or stale portrait on stage.
+document.addEventListener("error", (event) => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.classList.contains("stagePortrait")) {
+    img.parentElement?.classList.remove("speakerScene");
+    img.remove();
+  }
+}, true);
 function stage(m) {
   const { a, v, idx, demo, waiting } = m,
     active = role === 0 || role === 2;
@@ -59,19 +67,22 @@ function stage(m) {
   const ppt = pptControls(m);
   const speaker = a.speaker || a.type,
     hasIntro = a.bio && a.bio.length <= 45;
+  const picture = db.cfg.photos && a.speaker && portrait(a);
   return `<section class="stage" aria-label="当前环节">
- <div class="backArt"></div>
+ ${picture ? "" : '<div class="backArt"></div>'}
  <div class="stageBody">
  <div class="stageBanner"><span class="phaseMark"><span class="liveDot"></span><span id="phase"></span></span>
  <span>第 ${pad(idx + 1)} 项</span>${a.speaker ? `<span class="sep"></span><span>${esc(a.type)}</span>` : ""}
  ${!demo && (role === 0 || role === 1) && (permissions.direct || permissions.host)
     ? btn("hostDesk", icon("mic", 16) + "主持工作台", "hd-open") : ""}
  ${role === 0 && !demo ? btn("edit:" + a.id, icon("edit", 15) + "编辑", "ghost", `aria-label="编辑当前环节"`) : ""}</div>
- <div class="heroTitle">${face(a, "featured")}<div>
+ ${picture ? `<div class="speakerScene"><img class="stagePortrait" src="${picture}" alt="${esc(a.speaker)}">` : ""}
+ <div class="heroTitle"><div>
  <h2 class="${speaker.length > 12 ? "many" : ""}">${esc(speaker)}</h2>
  ${hasIntro ? `<div class="intro">${esc(a.bio)}</div>` : ""}</div></div>
  <h3>${esc(a.title)}</h3>
  <div class="ticker"><div class="count" id="count"></div><div class="tickNote"><span id="status"></span><span id="elapsed"></span></div></div>
+ ${picture ? "</div>" : ""}
  <div class="meter"><i id="fillBar"></i></div>
  <div class="when"><span class="original">原定 <b>${a.start}–${a.end}</b></span>${waiting ? (alertHint ? `<span class="cuePlan">${icon("bell", 15)}${esc(alertHint)}</span>` : "") : `<span id="actual"></span><span id="deadline"></span>`}</div>
  </div></section>

@@ -31,6 +31,16 @@ test("a host can read a fixed copy while a director edits, and browse other cere
   const open = async (direct: boolean) => {
     const job = direct ? "director" : "host";
     const page = await browser.newPage({ viewport: direct ? { width: 1440, height: 960 } : { width: 390, height: 844 } });
+    const sample = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 300;
+      canvas.height = 360;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#e3b571";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    });
+    const assets = { cover: "", logo: "", heart: "", portraits: { [items[0].speaker]: sample } };
     page.on("pageerror", (err) => errors.push(err.message));
     await page.addInitScript(() => {
       if (window.top === window) localStorage.setItem("conference_admin_token", "desk-fixture");
@@ -53,7 +63,7 @@ test("a host can read a fixed copy while a director edits, and browse other cere
           serverTime: Date.now(), permissions: { direct, notes: direct, time: direct, ppt: direct },
         };
         for (const [area, version, value] of [
-          ["config", 1, config], ["timing", liveIndex + 1, { sid, live: { [sid]: clock } }],
+          ["config", 1, { ...config, assets }], ["timing", liveIndex + 1, { sid, live: { [sid]: clock } }],
           ["notes", 0, null], ["slides", 1, { talk: { page: 5, total: 20, speaker: items[0].speaker, basePages: 20 } }],
         ] as const) {
           const key = area + "Version";
@@ -112,6 +122,22 @@ test("a host can read a fixed copy while a director edits, and browse other cere
     });
     await page.goto((process.env.BOARD_TEST_URL || "http://localhost:5174") + "/#/live-board");
     const frame = page.frameLocator("iframe[title=会议现场看板]");
+    const portrait = frame.locator(".stagePortrait");
+    await expect(portrait).toHaveAttribute("alt", items[0].speaker);
+    await expect(portrait).toHaveAttribute("src", sample);
+    await expect(frame.locator(".stage .backArt, .heroTitle img")).toHaveCount(0);
+    const layout = await portrait.evaluate((img) => {
+      const stage = img.closest(".stage")!;
+      const box = img.getBoundingClientRect();
+      return {
+        fraction: box.width / stage.clientWidth,
+        mask: getComputedStyle(img).maskImage,
+        clear: stage.querySelector("#count")!.getBoundingClientRect().right < box.left + box.width * 0.1,
+      };
+    });
+    expect(layout.fraction).toBeGreaterThan(0.25);
+    expect(layout.mask).toContain("gradient");
+    expect(layout.clear).toBe(true);
     await frame.locator("[data-act=hostDesk]").first().click();
     const desk = frame.locator("#hostDesk");
     const field = (name: string) => desk.locator('[data-h="' + name + '"]');
@@ -151,6 +177,8 @@ test("a host can read a fixed copy while a director edits, and browse other cere
     await expect.poll(() => records[0].doc.script).toBe(replacement);
     liveIndex = 1;
     await expect(phone.frame.locator(".heroTitle h2")).toHaveText(items[1].speaker);
+    await expect(phone.frame.locator(".stagePortrait")).toHaveCount(0);
+    await expect(phone.frame.locator(".stage .backArt")).toHaveCount(1);
     await expect(frozen).toBeVisible();
     await expect(frozen).toContainText(changed);
     await expect(frozen).not.toContainText(replacement);
