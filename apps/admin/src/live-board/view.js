@@ -37,9 +37,12 @@ function head(m) {
       .join(""),
   );
   return `<header class="mast"><div class="frame top">
- <div class="identity">${logo}<div class="nameline"><h1>${esc(c.name)}</h1><div class="subtitle">${[c.city, c.tag].filter(Boolean).map(esc).join("<em></em>")}</div></div></div>
+ <div class="identity">${logo}<div class="nameline">${[c.tag, c.city].filter(Boolean).map((text) => `<span>${esc(text)}</span>`).join("")}</div></div>
  ${rolePicker(c)}
  <div class="tools">${permissions.direct && !demo ? tool("roles", "people", "岗位显示") + tool("look", "palette", "视觉与内容") + tool("agenda", "agenda", "议程配置") : ""}</div>
+ </div>
+ <div class="broadcastBar">
+ <strong>场控后台导播中心</strong> <span aria-hidden="true">-</span> <h1 title="${esc(c.name)}">${esc(c.name)}</h1>
  </div></header>
  <section class="frame venueBar">
  <div class="row selectors">${!canDirect() ? `<strong>${day(s.date)}</strong><strong>${esc(s.name)}</strong>` : dayText + sessionText}</div>

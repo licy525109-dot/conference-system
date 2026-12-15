@@ -464,8 +464,31 @@ test("external boards import config once, preserve a targeted link and never fal
   await expect(frame.locator("#count")).toHaveText("15:00");
   expect(creates).toEqual([{ title: external.title, config: cfg }]);
   expect(new URLSearchParams(page.url().split("?").at(-1)).get("conferenceId")).toBe(external.id);
+  const banner = frame.locator(".mast .broadcastBar");
+  await expect(banner.locator("strong")).toHaveText("场控后台导播中心");
+  await expect(banner.locator("h1")).toHaveText(cfg.name);
+  cfg.name = "春季交流会 <i>分会场</i> & 新主题";
   await page.reload();
   await expect(frame.locator("h1")).toHaveText(cfg.name);
+  await expect(banner.locator("strong")).toHaveText("场控后台导播中心");
+  await expect(banner.locator("i")).toHaveCount(0);
+  const initialViewport = page.viewportSize();
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await banner.evaluate((bar) => {
+      const bounds = bar.getBoundingClientRect();
+      const size = (tag: string) => parseFloat(getComputedStyle(bar.querySelector(tag)!).fontSize);
+      return {
+        fullWidth: bounds.left === 0 && bounds.width === document.documentElement.clientWidth,
+        belowNav: bounds.top >= document.querySelector(".top")!.getBoundingClientRect().bottom,
+        aboveDate: bounds.bottom <= document.querySelector(".venueBar")!.getBoundingClientRect().top,
+        fits: bar.scrollWidth === bar.clientWidth,
+        hierarchy: size("strong") > size("h1"),
+      };
+    });
+    expect(layout).toEqual({ fullWidth: true, belowNav: true, aboveDate: true, fits: true, hierarchy: true });
+  }
+  if (initialViewport) await page.setViewportSize(initialViewport);
   await expect(page.locator('optgroup[label="外部会议"] option')).toHaveText(external.title);
   await frame.locator("[data-act=agenda]").first().click();
   await expect(frame.getByLabel("本场提前提醒（分钟）")).toHaveValue("3");
