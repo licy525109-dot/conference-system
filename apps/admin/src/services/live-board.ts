@@ -9,7 +9,7 @@ export interface BoardConference {
 export const boardAreas = ["config", "timing", "notes", "slides"] as const;
 export type BoardArea = typeof boardAreas[number];
 export type BoardVersions = Record<`${BoardArea}Version`, number>;
-export type BoardPermissions = Record<"direct" | "time" | "notes" | "ppt", boolean>;
+export type BoardPermissions = Record<"direct" | "time" | "notes" | "ppt", boolean> & { host?: boolean };
 export type BoardSnapshot = BoardVersions & Partial<Record<BoardArea, object | null>> & {
   serverTime: number;
   permissions: BoardPermissions;
@@ -48,6 +48,12 @@ async function request<T>(path: string, body?: object, method: "GET" | "PATCH" |
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+export function requestHostDesk(id: string, action: string, body: object) {
+  if (!["access", "read", "save", "deck", "page", "ai"].includes(action)) throw new BoardRequestError(400, "操作无效");
+  return request<Record<string, unknown>>(`/${encodeURIComponent(id)}/host/${action}`, body, "POST",
+    action === "ai" ? 65000 : action === "read" || action === "access" ? 9000 : 30000);
 }
 
 export function listBoardConferences() {
