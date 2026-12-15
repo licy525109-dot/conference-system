@@ -75,6 +75,7 @@ function stage(m) {
  <div class="meter"><i id="fillBar"></i></div>
  <div class="when"><span class="original">原定 <b>${a.start}–${a.end}</b></span>${waiting ? (alertHint ? `<span class="cuePlan">${icon("bell", 15)}${esc(alertHint)}</span>` : "") : `<span id="actual"></span><span id="deadline"></span>`}</div>
  </div></section>
+ <div class="sessionEstimate" id="sessionEstimate" aria-label="本场进度"><span id="sessionDrift"></span><span id="sessionEnd"></span></div>
  ${m.transfer ? handoffNote(m) : ""}
  ${active || ppt ? `<div class="commands row">${active ? `<div class="timingActions">${timingControls(m)}</div>` : ""}${ppt}</div>` : ""}`;
 }
@@ -236,6 +237,25 @@ function put(id, str) {
   let t = $(id);
   if (t && t.textContent !== str) t.textContent = str;
 }
+function finishTime(seconds, full = false) {
+  const day = Math.floor(seconds / 86400);
+  return (day > 1 ? day + " 天后 " : day === 1 ? "次日 " : "") + clock(seconds, full);
+}
+function updateSessionEstimate(m, offDate, difference) {
+  const bar = $("sessionEstimate");
+  if (!bar) return;
+  const { delta, end, v } = m;
+  const minutes = Math.floor(Math.abs(delta) / 60);
+  const amount = minutes ? minutes + " 分钟" : "不足 1 分钟";
+  const phase = v.done ? "本场" : "目前";
+  const pace = delta > 0 ? "总超时 " + amount : delta < 0 ? "提前 " + amount : "按计划";
+  const late = !offDate && delta > 0;
+  bar.classList.toggle("late", late);
+  const detail = late ? "本场较原计划延后 " + difference : "";
+  if (bar.title !== detail) bar.title = detail;
+  put("sessionDrift", (offDate ? "非议程当日" : phase + pace) + "，");
+  put("sessionEnd", (v.done ? "实际 " : "预计 ") + finishTime(end, end % 60 !== 0) + " 结束");
+}
 function updateTimeline(m) {
   if (!$("list") || showPlan) return;
   const history = new Map(m.v.records.map((r) => [r.id, r]));
@@ -283,14 +303,7 @@ function tick() {
   q(".stage").dataset.danger = waiting || v.done ? "ok" : left <= 0 ? "over" : near ? "near" : "ok";
   $("fillBar").style.width = Math.min(100, (100 * elapsed) / full) + "%";
   put("actual", (demo ? "模拟" : "实际") + label + " " + (waiting ? "--:--:--" : clock(start, true)));
-  put(
-    "deadline",
-    v.done
-      ? "结束 " + clock(m.finish, true)
-      : waiting
-        ? "到点 待" + label
-        : (!v.tick && left > 0 ? "若继续 " : "到点 ") + clock(m.deadline, true),
-  );
+  put("deadline", v.done ? "实际结束 " + finishTime(m.finish, true) : "预计结束 " + finishTime(m.deadline, true));
   const drift = Math.abs(delta),
     mins = Math.floor(drift / 60),
     hours = Math.floor(mins / 60);
@@ -299,7 +312,8 @@ function tick() {
   const offDate =
     !demo && new Date(m.origin * 1000).toISOString().slice(0, 10) !== m.s.date && (!waiting || m.transfer);
   if ($("delay")) $("delay").dataset.pace = offDate ? "off" : delta > 0 ? "late" : delta < 0 ? "early" : "on";
-  put("finish", clock(end, end % 60 !== 0));
+  updateSessionEstimate(m, offDate, difference);
+  put("finish", finishTime(end, end % 60 !== 0));
   put("delay", offDate ? "非议程当日" : delta ? (delta > 0 ? "延后 " : "提前 ") + difference : "按计划");
   put("forecast", m.next ? "预计 " + clock(m.flow[0], true) + " 开始" : "");
   updateTimeline(m);
