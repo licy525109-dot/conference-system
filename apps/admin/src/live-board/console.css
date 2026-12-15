@@ -390,11 +390,6 @@ button.role span {
   height: 3.5em;
   background: var(--soft);
 }
-.portrait.featured {
-  width: 4.45em;
-  height: 4.45em;
-  border: 2px solid #faf7e9db;
-}
 .stageBody h3 {
   font-weight: 570;
   font-size: 1.25em;
@@ -1389,10 +1384,6 @@ body.focusMode .statusBar {
   .heroTitle h2.many {
     font-size: 1.31em;
   }
-  .portrait.featured {
-    width: 3.75em;
-    height: 3.75em;
-  }
   .stageBody {
     padding: 1.2em 1.35em;
   }
@@ -1664,10 +1655,6 @@ body.focusMode .statusBar {
   }
   .heroTitle h2.many {
     font-size: 1.22em;
-  }
-  .portrait.featured {
-    width: 3.4em;
-    height: 3.4em;
   }
   .stageBody h3 {
     font-size: 1.05em;
@@ -1977,5 +1964,66 @@ body.focusMode .statusBar {
   }
   .largeType .stage:not(.miniStage) .backArt {
     opacity: calc(0.53 * var(--opacity));
+  }
+}
+
+/* The image belongs to the current item, between the controls and the time rail. */
+.speakerScene {
+  position: relative;
+  display: flow-root;
+  container-type: inline-size;
+}
+.stagePortrait {
+  position: absolute;
+  top: 50%;
+  left: 78%;
+  transform: translate(-50%, -50%);
+  width: auto;
+  height: min(103%, 53cqw, 24em);
+  max-width: 48%;
+  aspect-ratio: 1.07;
+  object-fit: cover;
+  object-position: 50% 15%;
+  pointer-events: none;
+  mask-image:
+    linear-gradient(to right, transparent, currentColor 22%, currentColor 89%, transparent),
+    linear-gradient(to bottom, transparent, currentColor 14%, currentColor 72%, transparent),
+    radial-gradient(ellipse 60% 62% at 53% 46%, currentColor 54%, rgb(0 0 0 / 74%) 69%, transparent 94%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.speakerScene :is(.heroTitle, h3, .ticker) {
+  max-width: 57%;
+  position: relative;
+}
+.speakerScene .intro {
+  text-wrap: balance;
+}
+.speakerScene .ticker {
+  column-gap: 1em;
+}
+.speakerScene .count:not(.hours) {
+  font-size: min(7.65em, 16cqw);
+}
+.speakerScene .count.hours {
+  font-size: min(5.12em, 10.4cqw);
+}
+@container (max-width: 610px) {
+  .speakerScene .ticker {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5em;
+  }
+  .speakerScene .tickNote {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em 0.8em;
+    align-items: baseline;
+  }
+  .speakerScene .count:not(.hours) {
+    font-size: min(7em, 20cqw);
+  }
+  .speakerScene .count.hours {
+    font-size: min(4.6em, 13cqw);
   }
 }
