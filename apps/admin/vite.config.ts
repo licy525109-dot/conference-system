@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => {
         });
       }
     }],
-    build: { rollupOptions: { input: { admin: resolve(configDir, "index.html"), invitation: resolve(configDir, "invitation.html"), certificate: resolve(configDir, "certificate.html"), externalCheckin: resolve(configDir, "external-checkin.html") } } },
+    build: { rollupOptions: { input: { admin: resolve(configDir, "index.html"), invitation: resolve(configDir, "invitation.html"), certificate: resolve(configDir, "certificate.html"), guestLookup: resolve(configDir, "guest-lookup.html"), externalCheckin: resolve(configDir, "external-checkin.html") } } },
     server: {
       port: 5174
     }

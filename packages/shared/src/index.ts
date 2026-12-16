@@ -56,6 +56,7 @@ export * from "./invitation-booklet";
 export * from "./group-ticket-pricing";
 export * from "./certificates";
 export * from "./certificates-legacy";
+export * from "./guest-lookup";
 export * from "./external-checkin";
 export * from "./external-checkin-appearance";
 export * from "./judging";

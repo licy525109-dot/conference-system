@@ -13,6 +13,7 @@ const InvitationsPage = defineAsyncComponent(() => import("../pages/invitations/
 const CertificatesPage = defineAsyncComponent(() => import("../pages/certificates/index.vue"));
 const LiveBoardPage = defineAsyncComponent(() => import("../pages/LiveBoardPage.vue"));
 const JudgingPage = defineAsyncComponent(() => import("../pages/judging/index.vue"));
+const GuestLookupPage = defineAsyncComponent(() => import("../pages/guest-lookup/index.vue"));
 const ExternalCheckinPage = defineAsyncComponent(() => import("../pages/external-checkin/index.vue"));
 const CouponsPage = defineAsyncComponent(() => import("../pages/coupons/index.vue"));
 const CouponCampaignsPage = defineAsyncComponent(() => import("../pages/coupon-campaigns/index.vue"));
@@ -55,6 +56,7 @@ export interface AdminRoute {
 }
 
 export const routes: AdminRoute[] = [
+  { path: "/guest-lookups", title: "嘉宾现场查询", menuTitle: "嘉宾现场查询", group: "会议管理", description: "导入名单，发布嘉宾个人安排和查询二维码", permission: "guest-lookup:view", component: GuestLookupPage },
   { path: "/external-checkins", title: "外部会议签到", menuTitle: "外部会议签到", group: "会议管理", permission: "external-checkin:view", component: ExternalCheckinPage },
   { path: "/certificates", title: "证书管理", menuTitle: "证书管理", group: "会议管理", permission: "certificate:view", component: CertificatesPage },
   { path: "/invitations", title: "专属邀请函", menuTitle: "专属邀请函", group: "会议管理", permission: "invitation:view", component: InvitationsPage },
@@ -156,10 +158,9 @@ export function installHashRouter() {
   }
 }
 
-export function replaceDashboardWithBoard() {
-  if (currentRoute.value.path !== "/dashboard") return;
-  window.history.replaceState(window.history.state, "", "#/live-board");
-  currentPath.value = "/live-board";
+export function replaceRoute(path: string) {
+  window.history.replaceState(window.history.state, "", "#" + path);
+  currentPath.value = path;
 }
 
 export function navigateTo(path: string, query?: Record<string, string | undefined>) {
@@ -174,7 +175,7 @@ export function navigateTo(path: string, query?: Record<string, string | undefin
 
 function findRoute(pathWithQuery: string): AdminRoute {
   const path = normalizePath(pathWithQuery).split("?")[0] || "/dashboard";
-  return routes.find((route) => route.path === path) ?? routes[0];
+  return routes.find((route) => route.path === path) ?? routes.find((route) => route.path === "/dashboard")!;
 }
 
 function normalizePath(path: string): string {

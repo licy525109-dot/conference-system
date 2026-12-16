@@ -5,6 +5,7 @@ import { CartModule } from "./cart/cart.module";
 import { CheckinModule } from "./checkin/checkin.module";
 import { CmsModule } from "./cms/cms.module";
 import { ConferencesModule } from "./conferences/conferences.module";
+import { GuestLookupModule } from "./guest-lookup/guest-lookup.module";
 import { GuestScheduleModule } from "./guest-schedule/guest-schedule.module";
 import { HealthController } from "./health.controller";
 import { LiveBoardModule } from "./live-board/live-board.module";
@@ -24,7 +25,7 @@ import { JudgingModule } from "./judging/judging.module";
 import { ExternalCheckinModule } from "./external-checkin/external-checkin.module";
 
 @Module({
-  imports: [PrismaModule, LiveBoardModule, JudgingModule, PaymentMerchantsModule, AdminModule, AuthModule, CartModule, CheckinModule, ExternalCheckinModule, CmsModule, ConferencesModule, GuestScheduleModule, InvitationsModule, CertificatesModule, MallModule, MemberModule, OrderLifecycleModule, PaymentsModule, PlatformModule, RegistrationModule, RegistrationsModule, WecomModule],
+  imports: [PrismaModule, LiveBoardModule, JudgingModule, PaymentMerchantsModule, AdminModule, AuthModule, CartModule, CheckinModule, ExternalCheckinModule, CmsModule, ConferencesModule, GuestLookupModule, GuestScheduleModule, InvitationsModule, CertificatesModule, MallModule, MemberModule, OrderLifecycleModule, PaymentsModule, PlatformModule, RegistrationModule, RegistrationsModule, WecomModule],
   controllers: [HealthController]
 })
 export class AppModule {}

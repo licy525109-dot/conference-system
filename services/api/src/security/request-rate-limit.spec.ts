@@ -3,6 +3,33 @@ import { describe, it } from "node:test";
 import { createSensitiveEndpointRateLimiter } from "./request-rate-limit";
 
 describe("sensitive endpoint rate limiter", () => {
+  it("shares guest lookup quotas across links and path variants while isolating page loads, submissions and IPs", () => {
+    const limiter = createSensitiveEndpointRateLimiter();
+    function request(method: string, path: string, ip = "203.0.113.51") {
+      let status = 0;
+      const headers = new Map<string, string>();
+      limiter({ method, path, ip, socket: {} }, {
+        setHeader: (name, value) => { headers.set(name, value); },
+        status: code => ({ json: () => { status = code; } })
+      }, () => { status = 200; });
+      if (status === 429) {
+        assert.equal(headers.get("RateLimit-Remaining"), "0");
+        assert.ok(Number(headers.get("Retry-After")) > 0);
+      }
+      return status;
+    }
+    for (let i = 0; i < 600; i++) {
+      assert.equal(request("POST", i % 2 ? `/API/GUEST-LOOKUPS/${i}/QUERY/` : `/api/guest-lookups/${i}/query`), 200);
+    }
+    assert.equal(request("POST", "/api/guest-lookups/another/query"), 429);
+    for (let i = 0; i < 1800; i++) {
+      assert.equal(request("GET", i % 2 ? `/API/GUEST-LOOKUPS/${i}/PAGE/` : `/api/guest-lookups/${i}`), 200);
+    }
+    assert.equal(request("GET", "/api/guest-lookups/another/page"), 429);
+    assert.equal(request("GET", "/api/guest-lookups/another/"), 429);
+    assert.equal(request("POST", "/api/guest-lookups/another/query", "203.0.113.52"), 200);
+    assert.equal(request("GET", "/api/guest-lookups/another", "203.0.113.52"), 200);
+  });
   it("shares the public check-in image quota across assets without consuming the submit quota", () => {
     const limiter = createSensitiveEndpointRateLimiter();
     let accepted = 0, status = 0;
