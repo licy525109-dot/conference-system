@@ -22,54 +22,25 @@
     </el-card>
   </main>
 
-  <div v-else-if="admin.conferenceScopeMode === 'ASSIGNED' && currentRoute.path === '/live-board'" class="scoped-live-board-page">
-    <nav aria-label="工作台导航">
+  <div v-else-if="admin.conferenceScopeMode === 'ASSIGNED' && scopedModule" :class="scopedModule.pageClass">
+    <nav :class="{ 'scoped-invitation-nav': currentRoute.path === '/invitations' }" aria-label="工作台导航">
       <el-button v-if="hasPermission('conference:view')" @click="navigateTo('/dashboard')">返回授权会议工作台</el-button>
-      <el-button v-if="hasPermission('judging:view')" @click="navigateTo('/judging')">赛课评审</el-button>
-      <el-button v-if="hasPermission('invitation:view')" @click="navigateTo('/invitations')">专属邀请函</el-button>
-      <el-button v-if="hasPermission('certificate:view')" @click="navigateTo('/certificates')">证书管理</el-button>
+      <el-button v-for="item in otherModules" :key="item.path" @click="navigateTo(item.path)">{{ item.menuTitle }}</el-button>
       <span>{{ admin.displayName || admin.username }}</span><el-button @click="logout">退出登录</el-button>
     </nav>
-    <component v-if="hasPermission('live-board:view')" :is="currentRoute.component" />
-    <el-result v-else icon="warning" title="无现场看板权限" />
-  </div>
-  <div v-else-if="admin.conferenceScopeMode === 'ASSIGNED' && (currentRoute.path === '/judging' || (currentRoute.path === '/dashboard' && hasPermission('judging:view') && !hasPermission('conference:view') && !hasPermission('invitation:view')))" class="scoped-judging-page">
-    <el-button v-if="hasPermission('live-board:view')" @click="navigateTo('/live-board')">现场看板</el-button>
-    <el-button v-if="hasPermission('conference:view')" @click="navigateTo('/dashboard')">返回授权会议工作台</el-button>
-    <el-button v-if="hasPermission('invitation:view')" @click="navigateTo('/invitations')">专属邀请函</el-button>
-    <el-button v-if="hasPermission('certificate:view')" @click="navigateTo('/certificates')">证书管理</el-button>
-    <el-button @click="logout">退出登录</el-button><JudgingPage v-if="hasPermission('judging:view')" />
-  </div>
-  <div v-else-if="admin.conferenceScopeMode === 'ASSIGNED' && currentRoute.path === '/certificates'" class="scoped-certificate-page">
-    <el-button v-if="hasPermission('live-board:view')" @click="navigateTo('/live-board')">现场看板</el-button>
-    <el-button @click="navigateTo('/dashboard')">返回授权会议工作台</el-button>
-    <CertificatesPage v-if="hasPermission('certificate:view')" />
-    <el-result v-else icon="warning" title="无证书管理权限" />
-  </div>
-  <div v-else-if="admin.conferenceScopeMode === 'ASSIGNED' && (currentRoute.path === '/invitations' || (hasPermission('invitation:view') && !hasPermission('conference:view')))" class="scoped-invitation-page">
-    <nav class="scoped-invitation-nav" aria-label="工作台导航">
-      <el-button v-if="hasPermission('live-board:view')" @click="navigateTo('/live-board')">现场看板</el-button>
-      <el-button v-if="hasPermission('judging:view')" @click="navigateTo('/judging')">赛课评审</el-button>
-      <el-button v-if="hasPermission('conference:view')" @click="navigateTo('/dashboard')">返回授权会议工作台</el-button>
-      <el-button v-if="hasPermission('certificate:view')" @click="navigateTo('/certificates')">证书管理</el-button>
-      <span>{{ admin.displayName || admin.username }}</span><el-button @click="logout">退出登录</el-button>
-    </nav>
-    <InvitationsPage v-if="hasPermission('invitation:view')" />
-    <el-result v-else icon="warning" title="无邀请函管理权限" />
+    <component v-if="hasPermission(currentRoute.permission)" :is="currentRoute.component" />
+    <el-result v-else icon="warning" :title="'无' + currentRoute.menuTitle + '权限'" />
   </div>
   <ScopedConferenceWorkspace v-else-if="admin.conferenceScopeMode === 'ASSIGNED'" />
   <AdminLayout v-else />
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watchEffect } from "vue";
 import { ElMessage } from "element-plus";
 import AdminLayout from "./layouts/AdminLayout.vue";
 import ScopedConferenceWorkspace from "./pages/conferences/ScopedConferenceWorkspace.vue";
-const JudgingPage = defineAsyncComponent(() => import("./pages/judging/index.vue"));
-const CertificatesPage = defineAsyncComponent(() => import("./pages/certificates/index.vue"));
-const InvitationsPage = defineAsyncComponent(() => import("./pages/invitations/index.vue"));
-import { currentRoute, navigateTo, replaceDashboardWithBoard } from "./router";
+import { currentRoute, navigateTo, replaceRoute, routes } from "./router";
 import { getTheme } from "./services/admin";
 import { useAdminSession } from "./stores/admin-session";
 
@@ -78,12 +49,38 @@ const loading = ref(false);
 const loginForm = reactive({ username: "admin", password: "" });
 const browserTitle = ref("会务运营平台");
 
-// A board-only account must not need the registration workspace or dashboard grant to sign in.
-watch([admin, currentRoute], ([account, route]) => {
-  if (!account || route.path !== "/dashboard" || !hasPermission("live-board:view")) return;
-  const home = account.conferenceScopeMode === "ASSIGNED" ? "conference:view" : "dashboard:view";
-  if (!hasPermission(home)) replaceDashboardWithBoard();
-}, { immediate: true });
+// Only these standalone modules are available outside the assigned conference workspace.
+const scopedModules = [
+  { path: "/live-board", pageClass: "scoped-live-board-page" },
+  { path: "/invitations", pageClass: "scoped-invitation-page" },
+  { path: "/judging", pageClass: "scoped-judging-page" },
+  { path: "/certificates", pageClass: "scoped-certificate-page" }
+].flatMap(item => {
+  const route = routes.find(route => route.path === item.path);
+  return route?.permission ? [{ ...item, permission: route.permission, menuTitle: route.menuTitle }] : [];
+});
+const scopedModule = computed(() => scopedModules.find(item => item.path === currentRoute.value.path));
+const allowedModules = computed(() => scopedModules.filter(item => hasPermission(item.permission)));
+const otherModules = computed(() => allowedModules.value.filter(item => item !== scopedModule.value));
+
+watchEffect(() => {
+  if (!admin.value) return;
+  const route = currentRoute.value;
+  if (admin.value.conferenceScopeMode === "ASSIGNED") {
+    // The scoped dashboard is the conference workspace, not the global data dashboard.
+    const workspace = hasPermission("conference:view");
+    if (route.path === "/dashboard" && workspace) return;
+    if (scopedModule.value && hasPermission(route.permission)) return;
+    const home = workspace ? "/dashboard" : allowedModules.value[0]?.path;
+    if (home) replaceRoute(home);
+    return;
+  }
+  if (hasPermission(route.permission)) return;
+  const home = hasPermission("dashboard:view") ? "/dashboard"
+    : hasPermission("live-board:view") ? "/live-board"
+    : routes.find(item => !item.hidden && hasPermission(item.permission))?.path;
+  if (home) replaceRoute(home);
+});
 
 onMounted(async () => {
   await init();

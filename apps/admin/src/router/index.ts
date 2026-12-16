@@ -156,10 +156,9 @@ export function installHashRouter() {
   }
 }
 
-export function replaceDashboardWithBoard() {
-  if (currentRoute.value.path !== "/dashboard") return;
-  window.history.replaceState(window.history.state, "", "#/live-board");
-  currentPath.value = "/live-board";
+export function replaceRoute(path: string) {
+  window.history.replaceState(window.history.state, "", "#" + path);
+  currentPath.value = path;
 }
 
 export function navigateTo(path: string, query?: Record<string, string | undefined>) {
@@ -174,7 +173,7 @@ export function navigateTo(path: string, query?: Record<string, string | undefin
 
 function findRoute(pathWithQuery: string): AdminRoute {
   const path = normalizePath(pathWithQuery).split("?")[0] || "/dashboard";
-  return routes.find((route) => route.path === path) ?? routes[0];
+  return routes.find((route) => route.path === path) ?? routes.find((route) => route.path === "/dashboard")!;
 }
 
 function normalizePath(path: string): string {
