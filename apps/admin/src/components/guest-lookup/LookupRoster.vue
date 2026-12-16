@@ -4,11 +4,21 @@
       <div class="roster-heading">
         <h3>名单明细</h3>
         <span>共 {{ draft.rows.length }} 人</span>
+        <span v-if="search.trim() || selectedTable || duplicatesOnly" class="match-count" role="status">
+          {{ query.table ? query.table.label + ' · ' : '' }}筛选出 {{ filtered.length }} 人
+        </span>
         <span v-if="draft.nameColumn < 0">请先指定姓名列，再搜索或编辑</span>
         <el-checkbox v-if="repeated.size" v-model="duplicatesOnly">只看重名（{{ repeated.size }} 组）</el-checkbox>
       </div>
       <div class="roster-tools">
-        <el-input v-model="search" clearable :disabled="draft.nameColumn < 0" :prefix-icon="Search" placeholder="按姓名搜索" aria-label="按姓名搜索" />
+        <el-select v-if="tables.size" :model-value="selectedTable" class="table-filter" filterable clearable
+          placeholder="全部桌号" aria-label="按桌号筛选" @change="selectTable">
+          <el-option v-for="table in tableOptions" :key="table.key" :value="table.key" :label="table.label">
+            {{ table.label }}（{{ table.indices.size }} 人）
+          </el-option>
+        </el-select>
+        <el-input v-model="search" clearable :disabled="draft.nameColumn < 0" :prefix-icon="Search"
+          :placeholder="searchLabel" :aria-label="searchLabel" />
         <el-button v-if="canWrite" :icon="Plus" :disabled="draft.nameColumn < 0 || draft.rows.length >= limits.rows" @click="edit(-1)">补录嘉宾</el-button>
       </div>
     </div>
@@ -90,6 +100,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
 import { Plus, Search } from "@element-plus/icons-vue";
 import { GUEST_LOOKUP_LIMITS as limits, guestLookupKey, type GuestLookupDraft } from "@conference/shared";
+import { rosterSearch, rosterTables } from "../../utils/guest-lookup-search";
 
 const props = defineProps<{ draft: GuestLookupDraft; canWrite: boolean; selected: number }>();
 const emit = defineEmits<{
@@ -98,6 +109,19 @@ const emit = defineEmits<{
 }>();
 const search = ref(""), duplicatesOnly = ref(false), page = ref(1);
 const pageSize = 10;
+const selectedTable = ref("");
+const tables = computed(() => rosterTables(props.draft));
+const collator = new Intl.Collator("zh-CN", { numeric: true });
+const tableOptions = computed(() => [...tables.value.values()].sort((a, b) => collator.compare(a.key, b.key)));
+const searchLabel = computed(() => selectedTable.value ? "在本桌按姓名搜索" : tables.value.size ? "按姓名或桌号搜索" : "按姓名搜索");
+const query = computed(() => rosterSearch(tables.value, selectedTable.value, search.value));
+function selectTable(value?: string) {
+  if (!selectedTable.value && query.value.table) search.value = "";
+  selectedTable.value = value || "";
+}
+watch(tables, value => {
+  if (!value.has(selectedTable.value)) selectedTable.value = "";
+});
 const names = computed(() => props.draft.rows.map(row => guestLookupKey(row[props.draft.nameColumn] ?? "")));
 const repeated = computed(() => {
   const seen = new Set<string>(), duplicates = new Set<string>();
@@ -108,19 +132,20 @@ const repeated = computed(() => {
   return duplicates;
 });
 const filtered = computed(() => {
-  const query = guestLookupKey(search.value).toLowerCase();
+  const { matches } = query.value;
   return names.value.flatMap((name, index) => {
     const duplicate = repeated.value.has(name);
-    if ((duplicatesOnly.value && !duplicate) || (query && !name.toLowerCase().includes(query))) return [];
+    if ((duplicatesOnly.value && !duplicate) || !matches(name, index)) return [];
     return [{ index, cells: props.draft.rows[index], duplicate }];
   });
 });
 const start = computed(() => (page.value - 1) * pageSize);
 const visible = computed(() => filtered.value.slice(start.value, start.value + pageSize));
-watch([search, duplicatesOnly], () => { page.value = 1; });
+watch([search, selectedTable, duplicatesOnly], () => { page.value = 1; });
 watch([() => props.draft.headers, () => props.draft.nameColumn], () => {
   page.value = 1;
   search.value = "";
+  selectedTable.value = "";
   duplicatesOnly.value = false;
 });
 watch(repeated, value => { if (!value.size) duplicatesOnly.value = false; });
@@ -181,6 +206,7 @@ async function apply() {
   await nextTick();
   if (!filtered.value.some(row => row.index === index)) {
     search.value = "";
+    selectedTable.value = "";
     duplicatesOnly.value = false;
     await nextTick();
   }
@@ -210,7 +236,9 @@ async function remove(index: number) {
 .roster-heading { flex-wrap: wrap; gap: 4px 14px; }
 .roster-heading h3 { margin: 0; font-size: 17px; color: var(--admin-color-text); }
 .roster-heading span, .roster-foot span, .roster-form small { font-size: 13px; color: var(--admin-color-muted); }
-.roster-tools { min-width: 0; }
+.roster-heading .match-count { color: var(--el-color-primary); font-weight: 600; }
+.roster-tools { min-width: 0; flex-wrap: wrap; }
+.table-filter { width: 148px; }
 .roster-tools .el-input { width: 220px; min-width: 0; }
 .roster-table { width: 100%; margin: 14px 0; font-size: 14px; }
 .roster-table :deep(.el-table__cell) { padding-block: 10px; }
@@ -225,7 +253,9 @@ async function remove(index: number) {
 .roster-form :deep(.el-form-item__label) { overflow-wrap: anywhere; }
 .el-alert { margin-top: 10px; }
 @media (max-width: 640px) {
-  .roster-tools, .roster-tools .el-input { width: 100%; }
+  .roster-tools { width: 100%; }
+  .roster-tools .el-input { flex: 1 1 165px; }
+  .table-filter { flex: 1 1 115px; }
   .roster-form { grid-template-columns: minmax(0, 1fr); }
   .roster-table :deep(.el-table-fixed-column--right) { position: static !important; }
   .roster-table :deep(.el-table-fixed-column--right::before) { display: none; }
