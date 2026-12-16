@@ -31,6 +31,7 @@ const requiredPrefixes = [
   "live-board",
   "certificate",
   "checkin",
+  "guest-lookup",
   "external-checkin",
   "inventory",
   "order",
@@ -136,6 +137,7 @@ function permissionMenuGroup(code: string): string {
     code.startsWith("guest-schedule:") ||
     code.startsWith("checkin:") ||
     code.startsWith("judging:") ||
+    code.startsWith("guest-lookup:") ||
     code.startsWith("external-checkin:") ||
     code.startsWith("inventory:") ||
     code.startsWith("inventory-alert:")

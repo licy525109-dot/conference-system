@@ -26,6 +26,8 @@ interface Counter {
 }
 
 const RULES: RateLimitRule[] = [
+  { pattern: /^\/api\/guest-lookups\/[^/]+\/query\/?$/i, bucket: "guest-lookup-query", methods: ["POST"], limit: 600, windowMs: 60_000 },
+  { pattern: /^\/api\/guest-lookups\/[^/]+(?:\/page)?\/?$/i, bucket: "guest-lookup-open", methods: ["GET"], limit: 1800, windowMs: 60_000 },
   { pattern: /^\/api\/live-board-wps\/pair\/?$/i, bucket: "wps-pair", methods: ["POST"], limit: 12, windowMs: 60_000 },
   { pattern: /^\/api\/live-board-wps\/frame\/?$/i, bucket: "wps-frame", methods: ["POST"], limit: 240, windowMs: 60_000 },
   { pattern: /^\/api\/admin\/live-board\/[^/]+\/wps\/view\/?$/i, bucket: "wps-view", methods: ["POST"], limit: 2400, windowMs: 60_000 },

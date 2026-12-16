@@ -167,6 +167,7 @@ function permissionMenuGroup(permission: Permission): string {
     permission.code.startsWith("guest-schedule:") ||
     permission.code.startsWith("checkin:") ||
     permission.code.startsWith("judging:") ||
+    permission.code.startsWith("guest-lookup:") ||
     permission.code.startsWith("external-checkin:") ||
     permission.code.startsWith("inventory:") ||
     permission.code.startsWith("inventory-alert:")

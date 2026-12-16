@@ -56,6 +56,12 @@ async function bootstrap() {
     parseInvitationJson(request, response, next);
   });
   app.use(createSensitiveEndpointRateLimiter());
+  const parseLookupJson = express.json({ limit: "5mb" });
+  app.use("/api/admin/guest-lookups", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
+    response.setHeader("Cache-Control", "private, no-store");
+    parseLookupJson(request, response, next);
+  });
+  app.use("/api/guest-lookup-assets", express.static(resolve(inferProjectRoot(process.cwd()), "apps/admin/dist/assets")));
   app.use("/api/admin/external-checkins", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader("Cache-Control", "private, no-store");
     express.json({ limit: "4mb" })(request, response, next);
