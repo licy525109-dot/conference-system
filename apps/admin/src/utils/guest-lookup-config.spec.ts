@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { defaultGuestLookupAppearance } from "@conference/shared";
 import { applyLookupSheet, blankLookup } from "./guest-lookup-config";
+
+it("recognizes assigned tables and retains the page design when replacing the roster", () => {
+  const draft = blankLookup();
+  draft.appearance = { ...defaultGuestLookupAppearance("blue"), layout: "banner", primary: "#335577" };
+  const first = applyLookupSheet(draft, { headers: ["姓名", "机构", "职位", "角色", "所在桌号"], rows: [] });
+  assert.deepEqual(first.fields.map(field => [field.column, field.kind]), [[3, "normal"], [4, "highlight"]]);
+  const next = applyLookupSheet(first, { headers: ["所在桌号", "姓名"], rows: [] });
+  assert.deepEqual(next.appearance, draft.appearance);
+  assert.deepEqual(next.fields, [{ column: 0, kind: "highlight", label: "所在桌号" }]);
+});
 
 it("recognizes common columns while keeping contact details, internal notes and custom fields private", () => {
   const d = applyLookupSheet(blankLookup(), {

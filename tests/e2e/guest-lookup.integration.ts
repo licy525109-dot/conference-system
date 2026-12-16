@@ -24,6 +24,13 @@ const draft = {
 
 const base = "/api/admin/guest-lookups";
 const view = "guest-lookup:view", write = "guest-lookup:write";
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=";
+const jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8Af3//2Q==";
+const appearance = {
+  layout: "artwork", logo: png, cover: jpeg, primary: "#113355", accent: "#FEAA22", ink: "#092042",
+  background: "#FFFFFF", buttonText: "查看我的日程", eyebrow: "会务查询", footer: "如有疑问请联系会务组",
+  align: "center", font: "sans", radius: 12
+};
 type RequestOptions = { token?: string; body?: unknown; method?: string; status?: number };
 
 test("guest lookup API with isolated PostgreSQL", {
@@ -227,6 +234,61 @@ test("guest lookup API with isolated PostgreSQL", {
       await call(query, { body: { name, version }, status: 404 });
       assert.equal((await patch(paused.revision, changed, true)).publicPath, item.publicPath);
       assert.equal((await call(path)).title, changed.title);
+    });
+
+    await t.test("appearance is local to a page and publication, never sent in the list or personal result", async () => {
+      const branded = { ...draft, appearance };
+      const { item, path, query, admin } = await create(branded);
+      const other = await create();
+      const live = await call(path);
+      assert.deepEqual(live.appearance, appearance);
+      const restyled = { ...appearance, cover: png, logo: "", layout: "banner", buttonText: "查询新安排" };
+      const updated = { ...draft, title: "测试调整", requireCode: true, appearance: restyled };
+      const save = (revision: number, publish: boolean, content: typeof draft) => call(admin, {
+        token: manager, method: "PATCH", body: { revision, publish, draft: content }
+      });
+      const pending = await save(item.revision, false, updated);
+      assert.deepEqual((await call(admin, { token: viewer })).draft.appearance, restyled);
+      assert.deepEqual(await call(path), live);
+      const summary = (await call(base, { token: viewer })).items.find((row: { id: string }) => row.id === item.id);
+      assert.equal(summary.liveTitle, draft.title);
+      assert.equal(summary.title, updated.title);
+      assert.doesNotMatch(JSON.stringify(summary), /appearance|data:image/);
+      const ask = (version: number, code?: string) => call(query, { body: { version, name: "测试嘉宾", code } });
+      assert.equal((await ask(live.version)).status, "matched");
+      const published = await save(pending.revision, true, updated);
+      assert.equal(published.publicPath, item.publicPath);
+      const meta = await call(path);
+      assert.deepEqual(meta.appearance, restyled);
+      assert.deepEqual(await ask(meta.version), { status: "needCode" });
+      const result = await ask(meta.version, "0003");
+      assert.equal(result.status, "matched");
+      assert.doesNotMatch(JSON.stringify(result), /appearance|data:image/);
+      assert.ok(!("appearance" in await call(other.path)));
+      await save(published.revision, true, draft);
+      assert.ok(!("appearance" in await call(path)));
+    });
+
+    await t.test("malformed, oversized or mislabeled images fail without replacing the draft or live page", async () => {
+      const { item, path, admin } = await create();
+      const changedPng = (offset: number, value: number) => {
+        const bytes = Buffer.from(png.split(",")[1], "base64");
+        bytes.writeUInt32BE(value, offset);
+        return "data:image/png;base64," + bytes.toString("base64");
+      };
+      const invalid = [
+        { cover: "" }, { cover: "https://example.invalid/cover.png" }, { logo: "data:image/svg+xml;base64,AAAA" },
+        { cover: png.replace("image/png", "image/jpeg") }, { logo: jpeg.replace("image/jpeg", "image/png") },
+        { cover: changedPng(0, 0) }, { logo: changedPng(12, 0) }, { cover: changedPng(16, 2049) },
+        { logo: changedPng(20, 1025) }, { logo: "data:image/png;base64," + Buffer.alloc(80 * 1024 + 1).toString("base64") }
+      ];
+      for (const [i, change] of invalid.entries()) {
+        await call(admin, { token: manager, method: "PATCH", status: 400, body: {
+          revision: item.revision, publish: i % 2 === 0, draft: { ...draft, appearance: { ...appearance, ...change } }
+        } });
+      }
+      assert.equal((await call(admin, { token: viewer })).revision, item.revision);
+      assert.ok(!("appearance" in await call(path)));
     });
 
     await t.test("only one concurrent publisher can replace a revision and its matching result set", async () => {

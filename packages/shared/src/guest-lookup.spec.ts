@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  guestLookupKey, guestLookupMeta, guestLookupResult, parseGuestLookupDraft, reviewGuestLookup,
+  defaultGuestLookupAppearance, guestLookupKey, guestLookupMeta, guestLookupResult,
+  parseGuestLookupAppearance, parseGuestLookupDraft, reviewGuestLookup,
   type GuestLookupDraft
 } from "./guest-lookup";
 
@@ -18,6 +19,65 @@ const draft: GuestLookupDraft = {
 };
 
 const review = (change: Partial<GuestLookupDraft>) => reviewGuestLookup(parseGuestLookupDraft({ ...draft, ...change }));
+
+describe("guest lookup page appearance", () => {
+  const defaults = defaultGuestLookupAppearance("jade");
+  const custom = (changes: Record<string, unknown>) => parseGuestLookupAppearance({ ...defaults, ...changes });
+
+  it("keeps legacy pages unchanged and provides independent classic defaults for each theme", () => {
+    assert.ok(!("appearance" in parseGuestLookupDraft(draft)));
+    assert.ok(!("appearance" in guestLookupMeta(draft, 1)));
+    const colors = new Set<string>();
+    for (const theme of ["jade", "blue", "wine"] as const) {
+      const preset = defaultGuestLookupAppearance(theme);
+      assert.equal(preset.layout, "classic");
+      assert.equal(preset.eyebrow, "嘉宾现场查询");
+      assert.equal(preset.buttonText, "查询我的安排");
+      assert.equal(preset.footer, "");
+      colors.add(preset.primary);
+      assert.deepEqual(parseGuestLookupAppearance(preset), preset);
+      preset.footer = "其他会场";
+      assert.equal(defaultGuestLookupAppearance(theme).footer, "");
+    }
+    assert.equal(colors.size, 3);
+  });
+
+  it("keeps only presentation fields and snapshots the selected style", () => {
+    const appearance = { ...defaults, primary: "#FF00A1", font: "sans", align: "center", layout: "banner",
+      radius: 32, buttonText: "查".repeat(20), eyebrow: "页".repeat(40), footer: "注".repeat(120) };
+    const parsed = parseGuestLookupDraft({ ...draft, appearance: { ...appearance, rows: draft.rows, css: "extra" } });
+    const live = guestLookupMeta(parsed, 7);
+    assert.deepEqual(live.appearance, appearance);
+    parsed.appearance!.footer = "草稿内容";
+    assert.deepEqual(live.appearance, appearance);
+    assert.deepEqual(custom({ radius: 0, eyebrow: "" }), { ...defaults, radius: 0, eyebrow: "" });
+  });
+
+  it("rejects invalid colors, text, layout values and incomplete artwork", () => {
+    for (const value of [null, [], false, {}, { ...defaults, cover: undefined }]) {
+      assert.throws(() => parseGuestLookupDraft({ ...draft, appearance: value }));
+    }
+    for (const change of [
+      { primary: "#abc" }, { accent: "red" }, { background: "url(x)" }, { ink: "#FFFFFF00" },
+      { radius: -1 }, { radius: 33 }, { radius: 1.5 }, { radius: "8" }, { layout: "custom" },
+      { font: "inherit" }, { align: "right" }, { buttonText: " " }, { buttonText: "查".repeat(21) },
+      { eyebrow: "页".repeat(41) }, { footer: "注".repeat(121) }
+    ]) assert.throws(() => custom(change));
+    assert.throws(() => custom({ layout: "artwork" }), /封面/);
+  });
+
+  it("checks inline image syntax and decoded byte limits, including base64 padding", () => {
+    const image = (bytes: number) => "data:image/png;base64," + Buffer.alloc(bytes).toString("base64");
+    for (const cover of ["https://example.invalid/cover.png", "data:image/svg+xml;base64,AAAA", "data:image/png,AA==",
+      "data:image/png;base64,", "data:image/png;base64,AAA", "data:image/jpeg;base64,!!!!", "data:image/png;base64,AA=A"]) {
+      assert.throws(() => custom({ cover }));
+    }
+    const cover = image(400 * 1024), logo = image(80 * 1024);
+    assert.equal(custom({ layout: "artwork", cover, logo }).cover.length, cover.length);
+    assert.throws(() => custom({ cover: image(400 * 1024 + 1) }), /400/);
+    assert.throws(() => custom({ logo: image(80 * 1024 + 1) }), /80/);
+  });
+});
 
 describe("guest lookup publication", () => {
   it("normalizes width and surrounding whitespace without merging case, inner spaces or leading zeros", () => {
