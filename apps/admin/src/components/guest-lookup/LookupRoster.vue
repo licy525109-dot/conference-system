@@ -172,7 +172,7 @@ async function apply() {
   const rows = props.draft.rows.slice();
   const index = editing.value < 0 ? rows.length : editing.value;
   rows[index] = cells;
-  if (new TextEncoder().encode(JSON.stringify({ ...props.draft, rows })).length > limits.bytes) {
+  if (new TextEncoder().encode(JSON.stringify({ ...props.draft, rows, appearance: undefined })).length > limits.bytes) {
     error.value = "名单内容超过 4 MB，请精简字段后再试";
     return;
   }

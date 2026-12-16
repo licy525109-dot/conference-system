@@ -55,12 +55,8 @@
             <el-form-item label="查询说明">
               <el-input v-model="draft.description" aria-label="查询说明" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" />
             </el-form-item>
-            <el-radio-group v-model="draft.theme" aria-label="页面配色">
-              <el-radio v-for="theme in themes" :key="theme.id" :value="theme.id">
-                <i class="swatch" :style="{ background: theme.color }"></i>{{ theme.title }}
-              </el-radio>
-            </el-radio-group>
           </section>
+          <LookupAppearance ref="appearanceEditor" v-model="draft" :can-write="canWrite && !busy" class="section" />
           <section class="section">
             <div class="section-head">
               <h2>嘉宾名单</h2>
@@ -126,6 +122,7 @@ import { useAdminSession } from "../../stores/admin-session";
 import { guestLookups, type LookupSummary, type LookupDetail } from "../../services/guest-lookup";
 import { applyLookupSheet, blankLookup } from "../../utils/guest-lookup-config";
 import type { LookupImportData } from "../../utils/guest-lookup-sheet";
+import LookupAppearance from "../../components/guest-lookup/LookupAppearance.vue";
 import LookupExperience from "../../components/guest-lookup/LookupExperience.vue";
 import LookupFields from "../../components/guest-lookup/LookupFields.vue";
 import LookupImport from "../../components/guest-lookup/LookupImport.vue";
@@ -134,7 +131,7 @@ import LookupShare from "../../components/guest-lookup/LookupShare.vue";
 
 const { hasPermission } = useAdminSession();
 const canWrite = computed(() => hasPermission("guest-lookup:write"));
-const themes = [{ id: "jade", color: "#146357", title: "松绿" }, { id: "blue", color: "#24578b", title: "深蓝" }, { id: "wine", color: "#853149", title: "酒红" }];
+const appearanceEditor = ref<InstanceType<typeof LookupAppearance>>();
 const events = shallowRef<LookupSummary[]>([]), current = shallowRef<LookupSummary | null>(null);
 const busy = ref(false), editing = ref(false), importing = ref(false), problem = ref(""), keyword = ref("");
 const share = shallowRef<LookupSummary | null>(null);
@@ -170,7 +167,7 @@ function resetDraft(event: LookupDetail | null) {
 function edit(event: LookupDetail | null) {
   resetDraft(event);
   selected.value = 0;
-  showResult.value = ready.value;
+  showResult.value = false;
   editing.value = true;
   problem.value = "";
   sheetId.value++;
@@ -226,6 +223,7 @@ function update(event: LookupDetail) {
   events.value = [summary, ...events.value.filter(item => item.id !== event.id)];
 }
 function save(publish: boolean) {
+  if (appearanceEditor.value?.processing) return ElMessage.warning("请等待图片处理完成");
   return run(async () => {
     if (!canWrite.value) return;
     if (!draft.value.title.trim()) throw new Error("请填写页面标题");
@@ -284,7 +282,6 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", preventLoss));
 .section h2, .preview h2 { font-size: 17px; font-weight: 650; margin: 0; }
 .basics h2 { margin-bottom: 12px; }
 .basics .el-form-item { margin-bottom: 12px; }
-.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .import-zone {
   display: grid; place-items: center; gap: 8px; width: 100%; padding: 28px 12px; margin: 14px 0;
   color: var(--el-color-primary); background: var(--el-color-primary-light-9);
@@ -311,6 +308,5 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", preventLoss));
 @media(max-width: 600px) {
   .preview { padding: 10px; }
   .numbers { gap: 10px; }
-  .basics .el-radio { margin-right: 16px; }
 }
 </style>

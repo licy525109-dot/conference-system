@@ -1,5 +1,26 @@
 export const GUEST_LOOKUP_LIMITS = { rows: 5000, columns: 40, header: 40, cell: 2000, bytes: 4 * 1024 * 1024 } as const;
 
+export const GUEST_LOOKUP_IMAGE_LIMITS = {
+  cover: { bytes: 400 * 1024, side: 2048 },
+  logo: { bytes: 80 * 1024, side: 1024 }
+} as const;
+
+export type GuestLookupAppearance = {
+  cover: string;
+  logo: string;
+  primary: string;
+  accent: string;
+  background: string;
+  ink: string;
+  buttonText: string;
+  eyebrow: string;
+  footer: string;
+  layout: "artwork" | "banner" | "classic";
+  font: "song" | "sans";
+  align: "left" | "center";
+  radius: number;
+};
+
 export interface GuestLookupMeta {
   title: string;
   description: string;
@@ -7,6 +28,20 @@ export interface GuestLookupMeta {
   requireCode: boolean;
   codeLabel: string;
   version: number;
+  appearance?: GuestLookupAppearance;
+}
+
+export function defaultGuestLookupAppearance(theme: GuestLookupMeta["theme"]): GuestLookupAppearance {
+  const palette = {
+    jade: { primary: "#086357", ink: "#112c3c" },
+    blue: { primary: "#24578b", ink: "#112948" },
+    wine: { primary: "#853149", ink: "#3e1c2a" }
+  };
+  return {
+    ...palette[theme], accent: "#efdbaf", background: "#f8f7f2", cover: "", logo: "",
+    buttonText: "查询我的安排", eyebrow: "嘉宾现场查询", footer: "",
+    layout: "classic", font: "song", align: "left", radius: 18
+  };
 }
 
 export interface GuestLookupField {
@@ -29,8 +64,8 @@ export interface GuestLookupResult {
 }
 
 export function guestLookupMeta(draft: GuestLookupDraft, version: number): GuestLookupMeta {
-  const { title, description, theme, requireCode, codeLabel } = draft;
-  return { title, description, theme, requireCode, codeLabel, version };
+  const { title, description, theme, requireCode, codeLabel, appearance } = draft;
+  return { title, description, theme, requireCode, codeLabel, version, ...(appearance && { appearance: { ...appearance } }) };
 }
 
 export function guestLookupResult(draft: GuestLookupDraft, row: string[]): GuestLookupResult {
@@ -58,6 +93,39 @@ function text(value: unknown, max: number, label: string, optional = false): str
     throw new Error(`${label}需为${optional ? "0" : "1"}–${max} 个字符`);
   }
   return value.trim();
+}
+
+function lookupImage(value: unknown, slot: keyof typeof GUEST_LOOKUP_IMAGE_LIMITS) {
+  if (value === "") return "";
+  const label = slot === "cover" ? "封面" : "Logo";
+  const max = GUEST_LOOKUP_IMAGE_LIMITS[slot].bytes;
+  const match = typeof value === "string" && /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[1].length % 4 !== 0) throw new Error(`${label}仅支持 JPG 或 PNG 图片`);
+  const body = match[1];
+  const bytes = body.length / 4 * 3 - (body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0);
+  if (bytes > max) throw new Error(`${label}请压缩至 ${max / 1024} KB 以内`);
+  return match[0];
+}
+
+export function parseGuestLookupAppearance(input: unknown): GuestLookupAppearance {
+  const data = object(input);
+  const { layout, font, align, radius } = data;
+  if (layout !== "artwork" && layout !== "banner" && layout !== "classic") throw new Error("请选择有效的页面布局");
+  if (font !== "song" && font !== "sans") throw new Error("请选择有效的字体");
+  if (align !== "left" && align !== "center") throw new Error("请选择有效的对齐方式");
+  if (typeof radius !== "number" || !Number.isInteger(radius) || radius < 0 || radius > 32) throw new Error("圆角需为 0–32 的整数");
+  function color(value: unknown) {
+    if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error("颜色需使用 # 开头的六位色值");
+    return value;
+  }
+  const cover = lookupImage(data.cover, "cover");
+  if (layout === "artwork" && !cover) throw new Error("请为海报布局上传封面图片");
+  return {
+    cover, logo: lookupImage(data.logo, "logo"), layout, font, align, radius,
+    primary: color(data.primary), accent: color(data.accent), background: color(data.background), ink: color(data.ink),
+    buttonText: text(data.buttonText, 20, "查询按钮文案"), eyebrow: text(data.eyebrow, 40, "页眉", true),
+    footer: text(data.footer, 120, "页脚", true)
+  };
 }
 
 export function parseGuestLookupDraft(input: unknown): GuestLookupDraft {
@@ -96,6 +164,8 @@ export function parseGuestLookupDraft(input: unknown): GuestLookupDraft {
     headers, nameColumn, codeColumn, rows, fields
   };
   if (new TextEncoder().encode(JSON.stringify(draft)).length > bytes) throw new Error("名单内容超过 4 MB，请移除不需要的列");
+  // The roster and each image have separate limits within the admin endpoint's 5 MiB envelope.
+  if (data.appearance !== undefined) draft.appearance = parseGuestLookupAppearance(data.appearance);
   return draft;
 }
 

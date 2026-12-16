@@ -2,27 +2,41 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { createHash, randomBytes } from "node:crypto";
 import { AuditAction, type GuestLookup, Prisma } from "@prisma/client";
 import {
-  guestLookupKey, guestLookupMeta, guestLookupResult, parseGuestLookupDraft, reviewGuestLookup,
-  type GuestLookupDraft, type GuestLookupMeta
+  GUEST_LOOKUP_IMAGE_LIMITS, guestLookupKey, guestLookupMeta, guestLookupResult, parseGuestLookupDraft, reviewGuestLookup,
+  type GuestLookupAppearance, type GuestLookupDraft, type GuestLookupMeta
 } from "@conference/shared";
 import { PrismaService } from "../prisma.service";
 import type { CurrentAdmin } from "../admin/current-admin";
+import { imageDimensions } from "../certificates/certificate-renderer";
 
-const summaryFields = {
-  id: true, publicToken: true, title: true, enabled: true, revision: true, rowCount: true,
-  publishedRevision: true, publishedCount: true, publishedMeta: true, updatedAt: true
-} as const;
-type Summary = Prisma.GuestLookupGetPayload<{ select: typeof summaryFields }>;
+type Summary = Omit<GuestLookup, "draft" | "publishedMeta" | "createdAt"> & { liveTitle: string | null };
 
-function summary({ publicToken, publishedMeta, ...data }: Summary) {
-  return {
-    ...data, publicPath: `/api/guest-lookups/${publicToken}/page`,
-    liveTitle: (publishedMeta as unknown as GuestLookupMeta | null)?.title ?? null
-  };
+function summary({ publicToken, ...data }: Summary) {
+  return { ...data, publicPath: `/api/guest-lookups/${publicToken}/page` };
 }
 function detail(event: GuestLookup) {
-  const { draft, createdAt, ...data } = event;
-  return { ...summary(data), draft };
+  const { draft, createdAt, publishedMeta, ...data } = event;
+  const liveTitle = (publishedMeta as unknown as GuestLookupMeta | null)?.title ?? null;
+  return { ...summary({ ...data, liveTitle }), draft };
+}
+
+// The shared parser limits the encoded data. Verify the binary format and pixel dimensions before storing it.
+function checkImages(appearance: GuestLookupAppearance) {
+  for (const slot of ["cover", "logo"] as const) {
+    const url = appearance[slot];
+    if (!url) continue;
+    const label = slot === "cover" ? "封面" : "Logo";
+    const { bytes, side } = GUEST_LOOKUP_IMAGE_LIMITS[slot];
+    const mime = url.slice(5, url.indexOf(";"));
+    const encoded = url.slice(url.indexOf(",") + 1);
+    const image = Buffer.from(encoded, "base64");
+    if (image.length > bytes || image.toString("base64") !== encoded ||
+        (mime === "image/png" && (image.length < 45 || image.readUInt32BE(8) !== 13 || image.toString("ascii", 12, 16) !== "IHDR"))) {
+      throw new BadRequestException(`${label}图片无效，请重新上传 JPG 或 PNG 图片`);
+    }
+    const { width, height } = imageDimensions(image, mime);
+    if (width > side || height > side) throw new BadRequestException(`${label}宽高均不能超过 ${side} 像素`);
+  }
 }
 
 function access(admin: CurrentAdmin, write = false) {
@@ -73,7 +87,11 @@ export class GuestLookupService {
 
   async list(admin: CurrentAdmin) {
     access(admin);
-    const events = await this.prisma.guestLookup.findMany({ select: summaryFields, orderBy: [{ updatedAt: "desc" }, { id: "asc" }] });
+    // Extract only the live title in PostgreSQL. A published snapshot may contain two inline images.
+    const events = await this.prisma.$queryRaw<Summary[]>`
+      SELECT "id", "publicToken", "title", "enabled", "revision", "rowCount", "publishedRevision",
+             "publishedCount", "updatedAt", "publishedMeta"->>'title' AS "liveTitle"
+        FROM "GuestLookup" ORDER BY "updatedAt" DESC, "id" ASC`;
     return { items: events.map(summary) };
   }
 
@@ -92,6 +110,7 @@ export class GuestLookupService {
     let draft: GuestLookupDraft;
     try { draft = parseGuestLookupDraft(body.draft); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "名单格式无效"); }
+    if (draft.appearance) checkImages(draft.appearance);
     const review = publish ? reviewGuestLookup(draft) : null;
     if (review?.errors.length) throw new BadRequestException(review.errors[0]);
 
@@ -132,17 +151,13 @@ export class GuestLookupService {
     });
   }
 
-  private async live(token: string) {
+  async meta(token: string) {
     if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw unavailable();
     const event = await this.prisma.guestLookup.findUnique({
-      where: { publicToken: token, enabled: true }, select: { id: true, publishedMeta: true }
+      where: { publicToken: token, enabled: true }, select: { publishedMeta: true }
     });
     if (!event?.publishedMeta) throw unavailable();
-    return { id: event.id, meta: event.publishedMeta as unknown as GuestLookupMeta };
-  }
-
-  async meta(token: string) {
-    return (await this.live(token)).meta;
+    return event.publishedMeta as unknown as GuestLookupMeta;
   }
 
   // Many guests may share one venue IP. Keep the tighter challenge limit specific to one normalized name.
@@ -164,7 +179,13 @@ export class GuestLookupService {
   }
 
   async query(token: string, input: unknown, ip: string) {
-    const { id, meta } = await this.live(token);
+    if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw unavailable();
+    // Never transfer the page's images to the API process to verify a name or code.
+    const [meta] = await this.prisma.$queryRaw<{ id: string; version: number; requireCode: boolean }[]>`
+      SELECT "id", "publishedRevision" AS "version", "publishedMeta"->'requireCode' AS "requireCode"
+        FROM "GuestLookup" WHERE "publicToken" = ${token} AND "enabled" = TRUE`;
+    if (!meta || !Number.isInteger(meta.version) || typeof meta.requireCode !== "boolean") throw unavailable();
+    const { id } = meta;
     const { name, code = "", version } = bodyOf(input);
     if (version !== meta.version) throw new ConflictException("安排已更新，请刷新后重新查询");
     if (typeof name !== "string" || !guestLookupKey(name) || name.length > 80 || typeof code !== "string" || code.length > 64) {
