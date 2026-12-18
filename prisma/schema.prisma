@@ -3320,3 +3320,26 @@ model WpsRelay {
   @@index([expiresAt])
   @@map("wps_relays")
 }
+
+// Isolated from real customer groups, message tasks and delivery receipts.
+model GuestAutomationSimulation {
+  id          String    @id @default(cuid())
+  createdById String
+  activeKey   String?   @unique
+  status      String
+  scope       String
+  mode        String
+  intervalMs  Int
+  scheduledAt DateTime
+  nextAt      DateTime?
+  round       Int       @default(0)
+  entries     Json      @default("[]")
+  note        String
+  version     Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, nextAt])
+  @@index([createdById, createdAt])
+  @@map("guest_automation_simulations")
+}

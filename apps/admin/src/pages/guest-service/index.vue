@@ -2,6 +2,7 @@
   <section class="admin-page guest-center">
     <AdminPageHeader title="嘉宾服务中心" subtitle="按角色安排专属群通知。群主在企微确认发送，嘉宾在「我的会务安排」提交回执。">
       <template #actions>
+        <el-button v-if="canSelect" @click="navigateTo('/wecom/guest-automation')">嘉宾自动化运营中心</el-button>
         <el-button :icon="Refresh" :loading="loading" :disabled="!conferenceId" @click="reload">刷新</el-button>
         <el-button v-if="canEdit && canSelect" type="primary" :disabled="!data || loading" :icon="Plus" @click="compose()">新建通知</el-button>
       </template>
