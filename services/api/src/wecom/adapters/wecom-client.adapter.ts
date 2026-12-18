@@ -10,6 +10,7 @@ interface WecomTokenResponse {
 interface WecomGroupListResponse {
   errcode?: number;
   errmsg?: string;
+  next_cursor?: string;
   group_chat_list?: Array<{ chat_id?: string; status?: number }>;
 }
 
@@ -24,6 +25,20 @@ interface WecomGroupMessageResponse {
   errmsg?: string;
   msgid?: string;
   fail_list?: unknown[];
+}
+
+export interface WecomGroupSendRecord {
+  chat_id?: string;
+  userid?: string;
+  status?: number;
+  send_time?: number;
+}
+
+interface WecomGroupResultResponse {
+  errcode?: number;
+  errmsg?: string;
+  next_cursor?: string;
+  send_list?: WecomGroupSendRecord[];
 }
 
 export interface WecomSmartSheetRecord {
@@ -96,23 +111,57 @@ export class WecomClientAdapter {
   }
 
   async listCustomerGroups(accessToken: string): Promise<Array<Record<string, unknown>>> {
-    const list = await requestJson<WecomGroupListResponse>(
-      `https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/list?access_token=${encodeURIComponent(accessToken)}`,
-      { method: "POST", body: JSON.stringify({ status_filter: 0, limit: 100 }) }
-    );
-    if (list.errcode !== 0) {
-      throw new BadRequestException(`客户群列表同步失败：${list.errmsg || list.errcode || "unknown error"}`);
-    }
     const groups: Array<Record<string, unknown>> = [];
-    for (const item of list.group_chat_list ?? []) {
-      if (!item.chat_id) continue;
-      const detail = await requestJson<WecomGroupDetailResponse>(
-        `https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/get?access_token=${encodeURIComponent(accessToken)}`,
-        { method: "POST", body: JSON.stringify({ chat_id: item.chat_id, need_name: 1 }) }
+    const seen = new Set<string>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const list: WecomGroupListResponse = await requestJson<WecomGroupListResponse>(
+        `https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/list?access_token=${encodeURIComponent(accessToken)}`,
+        { method: "POST", body: JSON.stringify({ status_filter: 0, limit: 100, cursor }) }
       );
-      groups.push(detail.errcode === 0 && detail.group_chat ? detail.group_chat : { chat_id: item.chat_id, status: item.status });
-    }
+      if (list.errcode !== 0) {
+        throw new BadRequestException(`客户群列表同步失败：${list.errmsg || list.errcode || "unknown error"}`);
+      }
+      cursor = nextCursor(list.next_cursor, cursors);
+      const pending = (list.group_chat_list ?? []).filter(item => {
+        if (!item.chat_id || seen.has(item.chat_id)) return false;
+        seen.add(item.chat_id);
+        return true;
+      });
+      // Bound concurrent detail requests so a large meeting doesn't serialize hundreds of network round-trips.
+      for (let i = 0; i < pending.length; i += 5) {
+        const details = await Promise.all(pending.slice(i,i+5).map(async item => {
+          const detail = await requestJson<WecomGroupDetailResponse>(
+            `https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/get?access_token=${encodeURIComponent(accessToken)}`,
+            { method: "POST", body: JSON.stringify({ chat_id: item.chat_id, need_name: 1 }) }
+          );
+          const group = detail.group_chat;
+          if (detail.errcode !== 0 || !group || (group.chat_id && group.chat_id !== item.chat_id)) {
+            return { chat_id: item.chat_id, status: "UNKNOWN", detailUnavailable: true };
+          }
+          return { ...group, chat_id: item.chat_id, status: item.status ?? group.status ?? 0 };
+        }));
+        groups.push(...details);
+      }
+    } while (cursor);
     return groups;
+  }
+
+  async getGroupMessageSendResult(accessToken: string, msgId: string, ownerUserId: string): Promise<WecomGroupSendRecord[]> {
+    const records: WecomGroupSendRecord[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const result: WecomGroupResultResponse = await requestJson<WecomGroupResultResponse>(
+        `https://qyapi.weixin.qq.com/cgi-bin/externalcontact/get_groupmsg_send_result?access_token=${encodeURIComponent(accessToken)}`,
+        { method: "POST", body: JSON.stringify({ msgid: msgId, userid: ownerUserId, limit: 1000, cursor }) }
+      );
+      if (result.errcode !== 0) throw new BadRequestException(`获取企微群发结果失败：${result.errmsg || result.errcode || "unknown error"}`);
+      records.push(...(result.send_list ?? []));
+      cursor = nextCursor(result.next_cursor, cursors);
+    } while (cursor);
+    return records;
   }
 
   async createCustomerGroupMessageTask(
@@ -302,12 +351,24 @@ function firstNumber(value: Record<string, unknown>, keys: string[]): number | u
   return undefined;
 }
 
+function nextCursor(cursor: string | undefined, seen: Set<string>): string | undefined {
+  if (!cursor) return undefined;
+  if (seen.has(cursor)) throw new BadRequestException("企微返回重复分页游标，请重新同步");
+  seen.add(cursor);
+  return cursor;
+}
+
 function buildGroupMessagePayload(groups: Array<{ chatId: string; ownerUserId?: string | null }>, contentJson: Record<string, unknown>) {
+  const sender = groups[0]?.ownerUserId;
+  if (!sender?.trim() || groups.length > 2000 || groups.some((group) => !group.chatId?.trim() || group.ownerUserId !== sender)) {
+    throw new BadRequestException("每批必须指定同一群主的 1 至 2000 个有效客户群");
+  }
   const text = readMessageText(contentJson);
   return {
     chat_type: "group",
     chat_id_list: groups.map((item) => item.chatId),
-    sender: groups.find((item) => item.ownerUserId)?.ownerUserId,
+    sender,
+    allow_select: false,
     text: { content: text },
     attachments: Array.isArray(contentJson.attachments) ? contentJson.attachments : undefined
   };

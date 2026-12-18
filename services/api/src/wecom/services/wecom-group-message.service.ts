@@ -1,12 +1,9 @@
-import { createHash } from "node:crypto";
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { AuditAction, CustomerGroupMessageStatus, Prisma } from "@prisma/client";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { AuditAction, CustomerGroupMessageStatus, CustomerGroupMessageLog, CustomerGroupMessageTask, Prisma } from "@prisma/client";
 import { CurrentAdmin } from "../../admin/current-admin";
 import { PrismaService } from "../../prisma.service";
-import { decryptSecret } from "../wecom.crypto";
-import { validateWecomGroupRobotWebhookUrl } from "../wecom-group-robot-url";
-import { fetchPublicUrl } from "../../security/public-outbound-fetch";
-import { WecomClientAdapter } from "../adapters/wecom-client.adapter";
+import { bindingKey, checkGuestPlan, has } from "./guest-service-plan";
+import { WecomClientAdapter, WecomGroupSendRecord } from "../adapters/wecom-client.adapter";
 import { formatDateFields, readPage } from "./wecom-customer-group.service";
 import { WecomConfigService } from "./wecom-config.service";
 import { WecomTokenService } from "./wecom-token.service";
@@ -25,8 +22,8 @@ export class WecomGroupMessageService {
   async listTasks(query: Record<string, unknown>) {
     const { page, pageSize, skip } = readPage(query);
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.customerGroupMessageTask.findMany({ orderBy: { updatedAt: "desc" }, skip, take: pageSize, include: { logs: true, conference: { select: { title: true } } } }),
-      this.prisma.customerGroupMessageTask.count()
+      this.prisma.customerGroupMessageTask.findMany({ where: {guestPlan: {equals: Prisma.DbNull}}, orderBy: { updatedAt: "desc" }, skip, take: pageSize, include: { logs: true, conference: { select: { title: true } } } }),
+      this.prisma.customerGroupMessageTask.count({where:{guestPlan:{equals:Prisma.DbNull}}})
     ]);
     return ok({ items: items.map((item) => formatTask(item)), total, page, pageSize });
   }
@@ -34,7 +31,7 @@ export class WecomGroupMessageService {
   async createTask(input: unknown, admin: CurrentAdmin) {
     const body = readObject(input);
     const sendMode = nullableString(body.sendMode) ?? "CUSTOMER_GROUP";
-    if (!["CUSTOMER_GROUP", "GROUP_WEBHOOK"].includes(sendMode)) throw new BadRequestException("发送方式必须是 CUSTOMER_GROUP 或 GROUP_WEBHOOK");
+    if (sendMode !== "CUSTOMER_GROUP") throw new BadRequestException(robotWarning);
     const targetScope = normalizeTargetScope(body.targetScope, body.conferenceId);
     const targetGroupIds = readStringArray(body.targetGroupIds);
     if (targetScope === "SELECTED_GROUPS" && targetGroupIds.length === 0) throw new BadRequestException("请选择至少一个客户群");
@@ -53,77 +50,181 @@ export class WecomGroupMessageService {
       }
     });
     await this.writeAudit(admin, AuditAction.CREATE, "CustomerGroupMessageTask", item.id, "Create WeCom group message task");
-    return ok(formatDateFields(item));
+    return ok(formatTask(item));
   }
 
   async createWecomTask(id: string, admin: CurrentAdmin) {
     const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id } });
     if (!task) throw new NotFoundException("群发任务不存在");
-    const sendMode = readTaskSendMode(task);
-    if (sendMode === "GROUP_WEBHOOK") return this.createGroupRobotTask(task, admin);
-    const groups = await this.resolveTargetGroups(task);
-    if (groups.length === 0) {
-      const updated = await this.markTaskSkipped(id, "NO_TARGET_GROUPS", "未找到可发送的客户群", []);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Skip WeCom group message task", { reason: "NO_TARGET_GROUPS" });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "SKIPPED", reason: "未找到可发送的客户群" } });
-    }
-    const integration = await this.config.ensureDefaultIntegration();
-    if (!integration.enabled) {
-      const updated = await this.markTaskSkipped(id, "WECOM_DISABLED", "企微客户群能力未启用", groups);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Skip WeCom group message task", { reason: "WECOM_DISABLED", groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "SKIPPED", reason: "企微客户群能力未启用", groupCount: groups.length } });
-    }
-    let result: { ok: boolean; errcode?: number; errmsg?: string; msgId?: string; raw: Record<string, unknown> };
+    if (task.guestPlan) requireGuestSender(admin);
+    const claim = await this.prisma.customerGroupMessageTask.updateMany({
+      where: {
+        id, updatedAt: task.updatedAt,
+        OR: [{ status: "DRAFT" }, { status: "CREATED", scheduledAt: { lte: new Date() } }]
+      },
+      data: { status: "SENDING" }
+    });
+    if (claim.count !== 1) throw new ConflictException("任务未到时间、已变更或已提交，请刷新后核对，不能重复发送");
+
+    const logs: DispatchLog[] = [];
+    const record = async (rows: DispatchLog[]) => {
+      if (!rows.length) return;
+      // Persist each accepted batch before issuing the next external request.
+      await this.prisma.customerGroupMessageLog.createMany({ data: rows });
+      logs.push(...rows);
+    };
+    let failure: Failure | undefined;
     try {
-      const token = await this.tokenService.getConfiguredAccessToken(integration, true);
-      result = await this.client.createCustomerGroupMessageTask(token.accessToken, {
-        groups: groups.map((group) => ({ chatId: group.chatId!, ownerUserId: group.ownerUserId })),
-        contentJson: task.contentJson as Record<string, unknown>
-      });
+      if (readTaskSendMode(task) === "GROUP_WEBHOOK") throw new BadRequestException(robotWarning);
+      if (task.guestPlan != null) await checkGuestPlan(this.prisma, task);
+      const integration = await this.config.ensureDefaultIntegration();
+      const { valid, rejected } = await this.resolveTargetGroups(task, integration.id);
+      await record(rejected);
+      if (!valid.length && !rejected.length) failure = { code: "NO_TARGET_GROUPS", message: "未找到可发送的客户群", skipped: true };
+      if (valid.length && !integration.enabled) {
+        failure = { code: "WECOM_DISABLED", message: "企微客户群能力未启用", skipped: true };
+        await record(valid.map(({ group }) => dispatchLog(task.id, group, failure)));
+      } else if (valid.length) {
+        let accessToken: string | undefined;
+        try {
+          accessToken = (await this.tokenService.getConfiguredAccessToken(integration, true)).accessToken;
+        } catch {
+          failure = { code: "WECOM_TOKEN_ERROR", message: "无法获取企微访问凭证，请核对企微配置" };
+          await record(valid.map(({ group }) => dispatchLog(task.id, group, failure)));
+        }
+        if (accessToken) {
+          for (const batch of groupBatches(valid)) {
+            // Token acquisition and previous personalized batches can take time.
+            // Fence each individual send against a newly changed group binding.
+            const pending = task.guestPlan ? await this.recheckBindings(task.id, batch) : { ready: batch, stale: [] };
+            await record(pending.stale);
+            if (pending.ready.length) await record(await this.submitBatch(task, pending.ready, accessToken));
+          }
+        }
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "企业微信任务创建失败";
-      const updated = await this.markTaskFailed(id, "WECOM_API_ERROR", message, groups);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Create WeCom group message task failed", { message, groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "FAILED", reason: message, groupCount: groups.length } });
+      // Never requeue an ambiguous request. It may already have reached WeCom.
+      failure = { code: "DISPATCH_ERROR", message: error instanceof BadRequestException || error instanceof ConflictException ? error.message : "任务中断，请在企微核对已创建的任务，勿重复发送" };
     }
-    if (!result.ok) {
-      const updated = await this.markTaskFailed(id, String(result.errcode ?? "WECOM_API_ERROR"), result.errmsg || "企业微信返回失败", groups, result.raw);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Create WeCom group message task failed", { result: result.raw, groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "FAILED", reason: result.errmsg, raw: result.raw, groupCount: groups.length } });
-    }
+    const accepted = logs.filter((row) => row.status === "WAITING_CONFIRM");
+    const msgIds = [...new Set(accepted.map((row) => row.providerMessageId!))];
+    const firstError = logs.find((row) => row.status === "FAILED");
+    const errorCode = firstError?.resultJson.errorCode ?? failure?.code ?? null;
+    const errorMessage = firstError?.errorReason ?? failure?.message ?? null;
+    const status = accepted.length
+      ? errorCode ? "PARTIAL_FAILED" : "WAITING_CONFIRM"
+      : !firstError && failure?.skipped ? "SKIPPED" : "FAILED";
+    const summary = { msgIds, acceptedCount: accepted.length, groupCount: logs.length, failedCount: logs.length - accepted.length };
     const updated = await this.prisma.customerGroupMessageTask.update({
       where: { id },
       data: {
-        status: CustomerGroupMessageStatus.WAITING_CONFIRM,
-        wecomTaskId: result.msgId || `wecom_${id}`,
-        wecomMsgId: result.msgId ?? null,
-        externalResultJson: result.raw as Prisma.InputJsonValue,
-        errorCode: null,
-        errorMessage: null,
-        providerSource: "WECOM_API",
-        logs: {
-          create: groups.map((group) => ({
-            wecomGroupId: group.id,
-            ownerUserId: group.ownerUserId,
-            status: "WAITING_CONFIRM",
-            providerMessageId: result.msgId,
-            resultJson: {
-              chatId: group.chatId,
-              groupName: group.name,
-              ownerName: group.ownerName,
-              msgId: result.msgId,
-              rule: "企业微信群发任务需群主或成员在企业微信中确认后发送",
-              troubleshooting: "若群主未收到确认，请检查自建应用客户联系权限、群主可见范围、群是否仍有效、企业微信频控和消息内容合规。"
-            }
-          }))
-        }
+        status, errorCode, errorMessage, needConfirm: accepted.length > 0,
+        wecomTaskId: msgIds[0] ?? null, wecomMsgId: msgIds[0] ?? null,
+        externalResultJson: summary, providerSource: readTaskSendMode(task) === "GROUP_WEBHOOK" ? "GROUP_WEBHOOK" : "WECOM_API"
       }
     });
-    await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Create official WeCom group message task", { groupCount: groups.length, msgId: result.msgId });
+    await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Submit WeCom group message task", { ...summary, status });
+    const message = accepted.length
+      ? `已提交 ${accepted.length} 个群，请各群主在企微核对并确认。${errorMessage ? "部分群未提交：" + errorMessage : ""}`
+      : errorMessage || "未创建企微群发任务";
     return ok({
-      task: formatDateFields(updated),
-      result: { created: true, status: "WAITING_CONFIRM", message: "企业微信任务已创建，请群主或成员在企业微信中确认后发送。", groupCount: groups.length, msgId: result.msgId, raw: result.raw }
+      task: formatTask(updated),
+      result: { created: accepted.length > 0, status, message, reason: errorMessage, msgId: msgIds[0], ...summary }
     });
+  }
+
+  private async recheckBindings(taskId: string, batch: Target[]) {
+    const groups = await this.prisma.wecomCustomerGroup.findMany({
+      where: { id: { in: batch.map(({ group }) => group.id) } },
+      select: groupSelect
+    });
+    const byId = new Map(groups.map((group) => [group.id, group]));
+    const ready: Target[] = [];
+    const stale: DispatchLog[] = [];
+    for (const target of batch) {
+      const group = byId.get(target.group.id);
+      if (group && group.enabled && group.status === "ACTIVE" && group.integrationId === target.group.integrationId &&
+          group.chatId === target.group.chatId && group.ownerUserId === target.group.ownerUserId && bindingKey(group) === target.binding) {
+        ready.push(target);
+      } else {
+        stale.push(dispatchLog(taskId, group, { code: "BINDING_CHANGED", message: "提交期间群绑定发生变化，请重新预览" }, undefined, target.group.id));
+      }
+    }
+    return { ready, stale };
+  }
+
+  private async submitBatch(task: CustomerGroupMessageTask, batch: Target[], accessToken: string) {
+    const content = isRecord(task.contentJson) ? task.contentJson : {};
+    const text = batch[0].text;
+    try {
+      const result = await this.client.createCustomerGroupMessageTask(accessToken, {
+        groups: batch.map(({ group }) => ({ chatId: group.chatId!, ownerUserId: group.ownerUserId })),
+        contentJson: text ? { ...content, text: { content: text }, content: text } : content
+      });
+      if (!result.ok || !result.msgId?.trim()) {
+        const failure = result.ok
+          ? { code: "NO_MSGID", message: "企微未返回任务编号，请人工核实，不要重复发送" }
+          : { code: String(result.errcode ?? "WECOM_API_ERROR"), message: result.errmsg || "企微返回失败" };
+        return batch.map(({ group }) => dispatchLog(task.id, group, failure));
+      }
+      const failList = result.raw.fail_list ?? [];
+      const failed = new Set(Array.isArray(failList) ? failList.map((item) => isRecord(item) ? item.chat_id : item) : []);
+      const requested = new Set(batch.map(({ group }) => group.chatId));
+      const unknownFailures = !Array.isArray(failList) || [...failed].some((chatId) => typeof chatId !== "string" || !requested.has(chatId));
+      return batch.map(({ group }) => {
+        const failure = failed.has(group.chatId)
+          ? { code: "FAIL_LIST", message: "企微未接受该群，请核对群主、群状态和消息额度" }
+          : unknownFailures ? { code: "UNKNOWN_FAIL_LIST", message: "无法匹配企微失败名单，请人工核实" } : undefined;
+        return dispatchLog(task.id, group, failure, result.msgId);
+      });
+    } catch (error) {
+      const failure = { code: "WECOM_API_ERROR", message: error instanceof BadRequestException ? error.message : "企微任务提交异常，请人工核实" };
+      return batch.map(({ group }) => dispatchLog(task.id, group, failure));
+    }
+  }
+
+  private async resolveTargetGroups(task: CustomerGroupMessageTask, integrationId: string) {
+    const ids = [...new Set(readStringArray(task.targetGroupIds))];
+    const selected = task.targetScope === "SELECTED_GROUPS";
+    if (!selected && !["CONFERENCE_GROUPS", "ALL_GROUPS"].includes(task.targetScope)) throw new BadRequestException("群发范围无效");
+    if ((task.targetScope === "CONFERENCE_GROUPS" || task.guestPlan) && !task.conferenceId) throw new BadRequestException("任务关联会议缺失");
+    const plan = new Map<string, Record<string, unknown>>();
+    if (task.guestPlan != null) {
+      if (!selected || !isRecord(task.guestPlan) || !Array.isArray(task.guestPlan.targets)) throw new BadRequestException("嘉宾服务任务快照无效");
+      for (const target of task.guestPlan.targets) {
+        if (!isRecord(target) || typeof target.groupId !== "string" || plan.has(target.groupId)) throw new BadRequestException("嘉宾服务群重复或缺失");
+        plan.set(target.groupId, target);
+      }
+      if (!ids.length || plan.size !== ids.length || ids.some((id) => !plan.has(id))) throw new BadRequestException("嘉宾服务群名单已变更，请重新预览");
+    }
+    const groups = await this.prisma.wecomCustomerGroup.findMany({
+      where: selected ? { id: { in: ids } } : { integrationId, ...(task.conferenceId ? { conferenceId: task.conferenceId } : {}) },
+      select: groupSelect
+    });
+    const byId = new Map(groups.map((group) => [group.id, group]));
+    const rejected: DispatchLog[] = [];
+    const valid: Target[] = [];
+    const seen = new Set<string>();
+    for (const id of selected ? ids : [...byId.keys()]) {
+      const group = byId.get(id);
+      const target = plan.get(id);
+      const text = nullableString(target?.text);
+      let reason: string | null = null;
+      if (!group) reason = "客户群不存在或已删除";
+      else if (group.integrationId !== integrationId || (task.conferenceId && group.conferenceId !== task.conferenceId)) reason = "群所属会议或企微配置不匹配";
+      else if (!group.enabled || group.status !== "ACTIVE") reason = "群已禁用或状态异常，请重新同步";
+      else if (!group.ownerUserId?.trim() || !group.chatId?.trim()) reason = "群主或群标识缺失";
+      else if (target && (!text || target.chatId !== group.chatId || target.ownerUserId !== group.ownerUserId ||
+        target.attendeeId !== group.guestAttendeeId || target.bindingKey !== bindingKey(group))) reason = "群绑定、群主或话术已变更，请重新预览";
+      else if (seen.has(group.chatId)) reason = "重复的企微群标识，已跳过";
+      if (!group || reason) {
+        rejected.push(dispatchLog(task.id, group, { code: "INVALID_GROUP", message: reason || "群不可用" }, undefined, id));
+        continue;
+      }
+      seen.add(group.chatId!);
+      valid.push({ group, text, binding: nullableString(target?.bindingKey) });
+    }
+    return { valid, rejected };
   }
 
   async sendTestToGroups(input: unknown, admin: CurrentAdmin) {
@@ -133,7 +234,7 @@ export class WecomGroupMessageService {
     const created = await this.createTask(
       {
         name: requiredString(body.name, "任务名称"),
-        sendMode: nullableString(body.sendMode) ?? "GROUP_WEBHOOK",
+        sendMode: nullableString(body.sendMode) ?? "CUSTOMER_GROUP",
         targetScope: "SELECTED_GROUPS",
         targetGroupIds,
         contentJson: buildWecomContentJson(body)
@@ -143,163 +244,100 @@ export class WecomGroupMessageService {
     return this.createWecomTask(String(created.data.id), admin);
   }
 
-  private async createGroupRobotTask(
-    task: {
-      id: string;
-      name: string;
-      contentJson: Prisma.JsonValue;
-      targetScope: string;
-      targetGroupIds: Prisma.JsonValue | null;
-      conferenceId: string | null;
-    },
-    admin: CurrentAdmin
-  ) {
-    const groups = await this.resolveTargetGroups(task, false);
-    if (groups.length === 0) {
-      const updated = await this.markTaskSkipped(task.id, "NO_TARGET_GROUPS", "未找到可发送的客户群", []);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", task.id, "Skip WeCom group robot task", { reason: "NO_TARGET_GROUPS" });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "SKIPPED", reason: "未找到可发送的客户群" } });
-    }
-    const integration = await this.config.ensureDefaultIntegration();
-    const webhookUrl = decryptSecret(integration.groupRobotWebhookUrlEnc);
-    if (!integration.groupRobotEnabled || !webhookUrl) {
-      const updated = await this.markTaskSkipped(task.id, "GROUP_ROBOT_DISABLED", "企微群机器人未启用或未配置 Webhook", groups);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", task.id, "Skip WeCom group robot task", { reason: "GROUP_ROBOT_DISABLED", groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "SKIPPED", reason: "企微群机器人未启用或未配置 Webhook", groupCount: groups.length } });
-    }
-    validateWecomGroupRobotWebhookUrl(webhookUrl);
-
-    try {
-      const payload = await buildRobotPayload(task.contentJson as Record<string, unknown>, webhookUrl);
-      const result = await postGroupRobotWebhook(webhookUrl, payload);
-      if (!result.ok) {
-        const updated = await this.markTaskFailed(task.id, String(result.errcode ?? "GROUP_ROBOT_ERROR"), result.errmsg || "企微群机器人发送失败", groups, result.raw);
-        await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", task.id, "Send WeCom group robot task failed", { result: result.raw, groupCount: groups.length });
-        return ok({ task: formatDateFields(updated), result: { created: false, status: "FAILED", reason: result.errmsg, raw: result.raw, groupCount: groups.length } });
-      }
-      const now = new Date();
-      const updated = await this.prisma.customerGroupMessageTask.update({
-        where: { id: task.id },
-        data: {
-          status: CustomerGroupMessageStatus.SENT,
-          sentAt: now,
-          needConfirm: false,
-          wecomTaskId: `robot_${task.id}`,
-          wecomMsgId: null,
-          externalResultJson: result.raw as Prisma.InputJsonValue,
-          errorCode: null,
-          errorMessage: null,
-          providerSource: "GROUP_WEBHOOK",
-          logs: {
-            create: groups.map((group) => ({
-              wecomGroupId: group.id,
-              ownerUserId: group.ownerUserId,
-              status: "SENT",
-              sentAt: now,
-              resultJson: {
-                groupName: group.name,
-                chatId: group.chatId,
-                robotName: integration.groupRobotName,
-                sendMode: "GROUP_WEBHOOK",
-                raw: result.raw as Prisma.InputJsonObject
-              } satisfies Prisma.InputJsonObject
-            }))
-          }
-        }
-      });
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", task.id, "Send WeCom group robot task", { groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: true, status: "SENT", message: "企微群机器人已发送。", groupCount: groups.length, raw: result.raw } });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "企微群机器人发送失败";
-      const updated = await this.markTaskFailed(task.id, "GROUP_ROBOT_ERROR", message, groups);
-      await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", task.id, "Send WeCom group robot task failed", { message, groupCount: groups.length });
-      return ok({ task: formatDateFields(updated), result: { created: false, status: "FAILED", reason: message, groupCount: groups.length } });
-    }
-  }
-
-  async refreshResult(id: string, admin: CurrentAdmin) {
+  async refreshResult(id: string, admin: CurrentAdmin | null) {
     const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id }, include: { logs: true } });
     if (!task) throw new NotFoundException("群发任务不存在");
-    await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Refresh WeCom group message result");
+    if (task.guestPlan && admin) requireGuestSender(admin);
+    const batches = new Map<string, { msgId: string; owner: string; logs: CustomerGroupMessageLog[] }>();
+    if (task.status === "WAITING_CONFIRM" || task.status === "PARTIAL_FAILED") {
+      for (const log of task.logs) {
+        if (log.status !== "WAITING_CONFIRM" || !log.providerMessageId || !log.ownerUserId) continue;
+        const key = JSON.stringify([log.providerMessageId, log.ownerUserId]);
+        const batch = batches.get(key) ?? { msgId: log.providerMessageId, owner: log.ownerUserId, logs: [] as CustomerGroupMessageLog[] };
+        batch.logs.push(log);
+        batches.set(key, batch);
+      }
+    }
+    if (!batches.size) return ok({ task: formatTask(task), logs: task.logs.map(formatDateFields), message: "暂无待核对的企微群发记录" });
+    const integration = await this.config.ensureDefaultIntegration();
+    if (!integration.enabled) throw new BadRequestException("企微客户群能力未启用");
+    const { accessToken } = await this.tokenService.getConfiguredAccessToken(integration, true);
+    const changes = new Map<string, { ids: string[]; data: { status: string; sentAt: Date | null; errorReason: string | null } }>();
+    for (const { msgId, owner, logs } of batches.values()) {
+      const records = new Map<string, WecomGroupSendRecord>();
+      let unavailable = false;
+      try {
+        for (const row of await this.client.getGroupMessageSendResult(accessToken, msgId, owner)) {
+          if (!row.chat_id || (row.userid && row.userid !== owner)) continue;
+          if (records.get(row.chat_id)?.status !== 1) records.set(row.chat_id, row);
+        }
+      } catch {
+        unavailable = true;
+      }
+      for (const log of logs) {
+        const chatId = isRecord(log.resultJson) ? nullableString(log.resultJson.chatId) : null;
+        const record = chatId ? records.get(chatId) : undefined;
+        const data = deliveryStatus(record, unavailable);
+        const key = JSON.stringify(data);
+        const change = changes.get(key) ?? { ids: [] as string[], data };
+        change.ids.push(log.id);
+        changes.set(key, change);
+      }
+    }
+    // Only pending logs may advance. Serialize aggregation against concurrent refreshes.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.customerGroupMessageTask.updateMany({
+        where: { id, status: task.status, updatedAt: task.updatedAt },
+        data: { updatedAt: new Date() }
+      });
+      if (claim.count !== 1) throw new ConflictException("任务已更新，请刷新后核对");
+      for (const change of changes.values()) {
+        await tx.customerGroupMessageLog.updateMany({ where: { taskId: id, status: "WAITING_CONFIRM", id: { in: change.ids } }, data: change.data });
+      }
+      const logs = await tx.customerGroupMessageLog.findMany({ where: { taskId: id } });
+      const sent = logs.filter((log) => log.status === "SENT");
+      const pending = logs.filter((log) => log.status === "WAITING_CONFIRM");
+      const failed = logs.filter((log) => log.status === "FAILED" || log.status === "SKIPPED");
+      const interrupted = task.errorCode === "DISPATCH_ERROR";
+      const status = failed.length || interrupted ? sent.length || pending.length ? "PARTIAL_FAILED" : "FAILED"
+        : sent.length === logs.length ? "SENT" : "WAITING_CONFIRM";
+      const latest = sent.reduce<Date | null>((last, row) => row.sentAt && (!last || row.sentAt > last) ? row.sentAt : last, null);
+      const item = await tx.customerGroupMessageTask.update({
+        where: { id },
+        data: {
+          status, needConfirm: pending.length > 0, sentAt: status === "SENT" ? latest : null,
+          errorCode: failed.length ? task.errorCode || "DELIVERY_FAILED" : task.errorCode,
+          errorMessage: failed[0]?.errorReason || task.errorMessage
+        }
+      });
+      return { item, logs, sent: sent.length, pending: pending.length, failed: failed.length };
+    }, { timeout: 20000 });
+    if (admin) await this.writeAudit(admin, AuditAction.SYSTEM, "CustomerGroupMessageTask", id, "Refresh WeCom group message result", { status: updated.item.status });
     return ok({
-      task: formatDateFields(task),
-      logs: task.logs.map(formatDateFields),
-      message: task.wecomMsgId ? "已记录企业微信 msgid。确认和发送结果需等待企业微信回调或后续结果查询接口。" : "任务尚未获得企业微信 msgid，请先创建企微任务。"
+      task: formatTask({ ...updated.item, logs: updated.logs }), logs: updated.logs.map(formatDateFields),
+      message: `企微已发送 ${updated.sent} 群，待核实 ${updated.pending} 群，未成功 ${updated.failed} 群`
     });
   }
 
   async logs(query: Record<string, unknown>) {
     const { page, pageSize, skip } = readPage(query);
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.customerGroupMessageLog.findMany({ orderBy: { createdAt: "desc" }, skip, take: pageSize, include: { task: { select: { name: true, status: true } }, wecomGroup: { select: { name: true, chatId: true } } } }),
-      this.prisma.customerGroupMessageLog.count()
+      this.prisma.customerGroupMessageLog.findMany({ where: {task:{guestPlan: {equals: Prisma.DbNull}}}, orderBy: { createdAt: "desc" }, skip, take: pageSize, include: { task: { select: { name: true, status: true } }, wecomGroup: { select: { name: true, chatId: true } } } }),
+      this.prisma.customerGroupMessageLog.count({where:{task:{guestPlan:{equals:Prisma.DbNull}}}})
     ]);
     return ok({ items: items.map((item) => ({ ...formatDateFields(item), taskName: item.task.name, taskStatus: item.task.status, groupName: item.wecomGroup?.name ?? null, chatId: item.wecomGroup?.chatId ?? null })), total, page, pageSize });
-  }
-
-  private resolveTargetGroups(task: { targetScope: string; targetGroupIds: Prisma.JsonValue | null; conferenceId: string | null }, requireChatId = true) {
-    const chatFilter = requireChatId ? { chatId: { not: null } } : {};
-    if (task.targetScope === "ALL_GROUPS") {
-      return this.prisma.wecomCustomerGroup.findMany({ where: { enabled: true, status: { not: "DISMISSED" }, ...chatFilter }, take: 100 });
-    }
-    if (task.targetScope === "CONFERENCE_GROUPS") {
-      if (!task.conferenceId) return Promise.resolve([]);
-      return this.prisma.wecomCustomerGroup.findMany({ where: { enabled: true, conferenceId: task.conferenceId, ...chatFilter }, take: 100 });
-    }
-    const targetGroupIds = Array.isArray(task.targetGroupIds) ? task.targetGroupIds.map(String) : [];
-    if (targetGroupIds.length === 0) return Promise.resolve([]);
-    return this.prisma.wecomCustomerGroup.findMany({ where: { id: { in: targetGroupIds }, enabled: true, ...chatFilter }, take: 100 });
-  }
-
-  private markTaskSkipped(id: string, errorCode: string, errorMessage: string, groups: Array<{ id: string; ownerUserId: string | null; chatId: string | null; name: string }>) {
-    return this.prisma.customerGroupMessageTask.update({
-      where: { id },
-      data: {
-        status: CustomerGroupMessageStatus.SKIPPED,
-        errorCode,
-        errorMessage,
-        providerSource: "disabled",
-        logs: groups.length
-          ? {
-              create: groups.map((group) => ({
-                wecomGroupId: group.id,
-                ownerUserId: group.ownerUserId,
-                status: "SKIPPED",
-                errorReason: errorMessage,
-                resultJson: { chatId: group.chatId, groupName: group.name, errorCode }
-              }))
-            }
-          : undefined
-      }
-    });
-  }
-
-  private markTaskFailed(id: string, errorCode: string, errorMessage: string, groups: Array<{ id: string; ownerUserId: string | null; chatId: string | null; name: string }>, raw?: Record<string, unknown>) {
-    return this.prisma.customerGroupMessageTask.update({
-      where: { id },
-      data: {
-        status: CustomerGroupMessageStatus.FAILED,
-        errorCode,
-        errorMessage,
-        externalResultJson: raw as Prisma.InputJsonValue,
-        providerSource: "WECOM_API",
-        logs: {
-          create: groups.map((group) => ({
-            wecomGroupId: group.id,
-            ownerUserId: group.ownerUserId,
-            status: "FAILED",
-            errorReason: errorMessage,
-            resultJson: { chatId: group.chatId, groupName: group.name, errorCode, raw: (raw ?? null) as Prisma.InputJsonValue }
-          }))
-        }
-      }
-    });
   }
 
   private async writeAudit(admin: CurrentAdmin, action: AuditAction, entityType: string, entityId: string | null, summary: string, metadata?: unknown) {
     await this.prisma.auditLog.create({
       data: { adminUserId: admin.id, action, entityType, entityId, summary, metadataJson: (metadata ?? {}) as Prisma.InputJsonValue }
     });
+  }
+}
+
+function requireGuestSender(admin: CurrentAdmin) {
+  if (!["conference:view", "wecom:view", "wecom:send"].every(code => has(admin, code))) {
+    throw new ForbiddenException("没有本次嘉宾通知的发送权限");
   }
 }
 
@@ -372,114 +410,54 @@ function readTaskSendMode(task: { providerSource?: string | null; contentJson: P
   return "CUSTOMER_GROUP";
 }
 
-async function buildRobotPayload(contentJson: Record<string, unknown>, webhookUrl: string): Promise<Record<string, unknown>> {
-  const attachment = Array.isArray(contentJson.attachments) ? contentJson.attachments.find(isRecord) : null;
-  const msgtype = String(attachment?.msgtype ?? contentJson.msgtype ?? "text").toLowerCase();
-  if (msgtype === "image" && isRecord(attachment?.image)) {
-    const url = requiredString(attachment.image.pic_url ?? attachment.image.url, "图片素材 URL");
-    const file = await downloadBinary(url, 2 * 1024 * 1024);
-    return {
-      msgtype: "image",
-      image: {
-        base64: file.buffer.toString("base64"),
-        md5: createHash("md5").update(file.buffer).digest("hex")
-      }
-    };
-  }
-  if (msgtype === "file" && isRecord(attachment?.file)) {
-    const url = requiredString(attachment.file.file_url ?? attachment.file.url, "文件素材 URL");
-    const title = nullableString(attachment.file.title) ?? fileNameFromUrl(url) ?? "会务资料";
-    const mediaId = await uploadRobotFile(webhookUrl, url, title);
-    return { msgtype: "file", file: { media_id: mediaId } };
-  }
-  if (msgtype === "link" && isRecord(attachment?.link)) {
-    return {
-      msgtype: "news",
-      news: {
-        articles: [
-          {
-            title: requiredString(attachment.link.title, "链接标题"),
-            description: nullableString(attachment.link.desc) ?? "",
-            url: requiredString(attachment.link.url, "链接 URL"),
-            picurl: nullableString(attachment.link.picurl) ?? undefined
-          }
-        ]
-      }
-    };
-  }
-  if (msgtype === "miniprogram") {
-    throw new BadRequestException("企微群机器人不支持小程序消息，请改用文字、图片、文件或链接。");
-  }
+const robotWarning = "单个机器人 Webhook 无法验证所选客户群，请改用企微官方客户群群发任务";
+const groupSelect = {
+  id: true, name: true, integrationId: true, conferenceId: true, enabled: true, status: true,
+  chatId: true, ownerUserId: true, guestAttendeeId: true, guestRoles: true, guestName: true, guestForum: true
+} as const;
+type Group = Prisma.WecomCustomerGroupGetPayload<{ select: typeof groupSelect }>;
+type Target = { group: Group; text: string | null; binding: string | null };
+type Failure = { code: string; message: string; skipped?: boolean };
+type DispatchLog = ReturnType<typeof dispatchLog>;
+
+function dispatchLog(taskId: string, group: Group | undefined, failure?: Failure, msgId?: string, missingGroupId?: string) {
   return {
-    msgtype: "text",
-    text: { content: readRobotText(contentJson) }
+    taskId,
+    wecomGroupId: group?.id ?? null,
+    ownerUserId: group?.ownerUserId ?? null,
+    providerMessageId: msgId ?? null,
+    status: failure ? failure.skipped ? "SKIPPED" : "FAILED" : "WAITING_CONFIRM",
+    errorReason: failure?.message ?? null,
+    resultJson: {
+      groupId: group?.id ?? missingGroupId ?? null, chatId: group?.chatId ?? null,
+      groupName: group?.name ?? null, errorCode: failure?.code ?? null
+    }
   };
 }
 
-async function postGroupRobotWebhook(webhookUrl: string, payload: Record<string, unknown>) {
-  const response = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const raw = (await safeJson(response)) as Record<string, unknown>;
-  return {
-    ok: response.ok && Number(raw.errcode ?? 0) === 0,
-    errcode: Number(raw.errcode ?? response.status),
-    errmsg: typeof raw.errmsg === "string" ? raw.errmsg : response.statusText,
-    raw
-  };
-}
-
-async function uploadRobotFile(webhookUrl: string, fileUrl: string, filename: string): Promise<string> {
-  const key = new URL(webhookUrl).searchParams.get("key");
-  if (!key) throw new BadRequestException("企微群机器人 Webhook 缺少 key，无法上传文件素材。");
-    const file = await downloadBinary(fileUrl, 20 * 1024 * 1024);
-  const form = new FormData();
-  const arrayBuffer = new Uint8Array(file.buffer).buffer;
-  form.append("media", new Blob([arrayBuffer], { type: file.contentType || "application/octet-stream" }), filename);
-  const response = await fetch(`https://qyapi.weixin.qq.com/cgi-bin/webhook/upload_media?key=${encodeURIComponent(key)}&type=file`, {
-    method: "POST",
-    body: form
-  });
-  const raw = (await safeJson(response)) as Record<string, unknown>;
-  if (!response.ok || Number(raw.errcode ?? 0) !== 0 || typeof raw.media_id !== "string") {
-    throw new BadRequestException(`企微群机器人文件素材上传失败：${String(raw.errmsg ?? response.statusText)}`);
+function* groupBatches(targets: Target[]) {
+  const buckets = new Map<string, Target[]>();
+  for (const target of targets) {
+    const key = JSON.stringify([target.group.ownerUserId, target.text]);
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(target);
+    buckets.set(key, bucket);
   }
-  return raw.media_id;
-}
-
-async function downloadBinary(url: string, maxBytes: number): Promise<{ buffer: Buffer; contentType: string | null }> {
-  const response = await fetchPublicUrl(url, {}, { timeoutMs: 8000, maxRedirects: 3 });
-  if (!response.ok) throw new BadRequestException(`素材下载失败：${response.status}`);
-  const contentLength = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new BadRequestException("素材文件过大");
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > maxBytes) throw new BadRequestException("素材文件过大");
-  return { buffer, contentType: response.headers.get("content-type") };
-}
-
-async function safeJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return { errcode: response.status, errmsg: response.statusText };
+  for (const bucket of buckets.values()) {
+    for (let i = 0; i < bucket.length; i += 2000) yield bucket.slice(i, i + 2000);
   }
 }
 
-function readRobotText(contentJson: Record<string, unknown>): string {
-  if (isRecord(contentJson.text) && typeof contentJson.text.content === "string" && contentJson.text.content.trim()) return contentJson.text.content.trim();
-  if (typeof contentJson.content === "string" && contentJson.content.trim()) return contentJson.content.trim();
-  throw new BadRequestException("群机器人文字内容不能为空");
-}
-
-function fileNameFromUrl(value: string): string | null {
-  try {
-    const path = new URL(value).pathname.split("/").filter(Boolean).pop();
-    return path ? decodeURIComponent(path) : null;
-  } catch {
-    return null;
+function deliveryStatus(record: WecomGroupSendRecord | undefined, unavailable: boolean) {
+  if (record?.status === 1) {
+    const time = Number(record.send_time) * 1000;
+    return { status: "SENT", sentAt: time > 0 && time < 8.64e15 ? new Date(time) : null, errorReason: null };
   }
+  if (record?.status === 2 || record?.status === 3) {
+    return { status: "FAILED", sentAt: null, errorReason: record.status === 3 ? "企微群发已达接收上限" : "企微返回发送失败，请核对客户群状态" };
+  }
+  const reason = unavailable ? "查询企微失败，待核实" : record?.status === 0 ? "群主尚未发送" : "暂无对应群的企微发送记录，待核实";
+  return { status: "WAITING_CONFIRM", sentAt: null, errorReason: reason };
 }
 
 function hasStructuredMessageFields(body: Record<string, unknown>): boolean {
@@ -497,10 +475,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function formatTask(item: Record<string, any>) {
+  const { guestPlan: _guestPlan, ...publicTask } = item;
   const logs = Array.isArray(item.logs) ? item.logs : [];
   const targetGroupIds = Array.isArray(item.targetGroupIds) ? item.targetGroupIds : [];
   return {
-    ...formatDateFields(item),
+    ...formatDateFields(publicTask),
+    id: item.id as string,
     sendMode: readTaskSendMode({ providerSource: item.providerSource, contentJson: item.contentJson ?? {} }),
     conferenceTitle: item.conference?.title ?? null,
     logCount: logs.length,

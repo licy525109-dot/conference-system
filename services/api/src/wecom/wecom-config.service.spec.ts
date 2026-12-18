@@ -151,6 +151,7 @@ function createCustomerGroupPrismaMock() {
       upsert: async ({ create }: { create: Record<string, unknown> }) => create
     },
     wecomCustomerGroup: {
+      updateMany: async () => ({ count: 0 }),
       upsert: async ({ create }: { create: Record<string, unknown> }) => create
     },
     wecomIntegration: {
@@ -169,6 +170,7 @@ function createWecomClientMock() {
     fetchAccessToken: async () => ({ accessToken: "token", expiresIn: 7200 }),
     checkCustomerContactPermission: async () => ({ ok: true, message: "ok" }),
     listCustomerGroups: async () => [],
+    getGroupMessageSendResult: async () => [],
     createCustomerGroupMessageTask: async () => ({ ok: true, msgId: "msg-test", raw: { errcode: 0, msgid: "msg-test" } }),
     getSmartSheetFields: async () => [],
     getSmartSheetSheets: async () => [],

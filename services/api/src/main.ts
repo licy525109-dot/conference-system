@@ -56,6 +56,11 @@ async function bootstrap() {
     parseInvitationJson(request, response, next);
   });
   app.use(createSensitiveEndpointRateLimiter());
+  const parseGuestService = express.json({ limit: "2mb" });
+  app.use("/api/admin/wecom/guest-service", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
+    response.setHeader("Cache-Control", "private, no-store");
+    parseGuestService(request, response, next);
+  });
   const parseLookupJson = express.json({ limit: "5mb" });
   app.use("/api/admin/guest-lookups", (request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader("Cache-Control", "private, no-store");

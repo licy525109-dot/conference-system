@@ -16,10 +16,14 @@ import { WecomTokenService } from "./services/wecom-token.service";
 import { WecomWelcomeTemplateService } from "./services/wecom-welcome-template.service";
 import { AdminRegistrationAlertService } from "./services/admin-registration-alert.service";
 import { AdminRegistrationAlertController } from "./admin-registration-alert.controller";
+import { GuestServiceCenter } from "./services/guest-service-center";
+import { GuestServiceWorker } from "./services/guest-service-worker";
+import { AdminGuestServiceController } from "./admin-guest-service.controller";
 
 @Module({
   imports: [AdminModule],
   controllers: [
+    AdminGuestServiceController,
     AdminRegistrationAlertController,
     AdminWecomConfigController,
     AdminWecomCustomerGroupsController,
@@ -29,6 +33,8 @@ import { AdminRegistrationAlertController } from "./admin-registration-alert.con
     WecomCallbackController
   ],
   providers: [
+    GuestServiceCenter,
+    GuestServiceWorker,
     AdminRegistrationAlertService,
     WecomClientAdapter,
     WecomSmartBotAdapter,
