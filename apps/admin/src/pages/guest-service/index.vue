@@ -42,6 +42,7 @@
               <el-button v-if="canEdit" class="gs-tail" @click="editTemplate()">新建模板</el-button>
             </div>
             <el-table :data="data.templates" empty-text="暂未保存话术模板">
+              <AdminTableIndex />
               <el-table-column prop="name" label="模板名称" min-width="155" />
               <el-table-column label="角色" min-width="125">
                 <template #default="{ row }">{{ row.roles.join('、') || '不限' }}</template>
@@ -66,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import AdminTableIndex from "../../components/AdminTableIndex.vue";
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";

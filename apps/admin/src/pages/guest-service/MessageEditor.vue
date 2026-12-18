@@ -70,6 +70,7 @@
       </div>
       <p v-if="form.linkUrl" class="gs-hint">附带链接　{{ form.linkTitle }} · {{ form.linkUrl }}</p>
       <el-table :data="preview.targets" max-height="330">
+        <AdminTableIndex />
         <el-table-column label="服务群 / 群主" min-width="180">
           <template #default="{ row }">{{ row.groupName }}<div class="gs-hint">{{ owners.get(row.ownerUserId) || row.ownerUserId }}</div></template>
         </el-table-column>
@@ -100,6 +101,7 @@
 </template>
 
 <script setup lang="ts">
+import AdminTableIndex from "../../components/AdminTableIndex.vue";
 import { computed, nextTick, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type InputInstance } from "element-plus";
 import { useAdminSession } from "../../stores/admin-session";

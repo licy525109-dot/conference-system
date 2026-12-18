@@ -11,6 +11,7 @@
     <span class="gs-hint">企微已发送仅表示群内发出消息，回执以嘉宾本人操作为准。</span>
   </div>
   <el-table :data="filtered" row-key="id" empty-text="暂无符合条件的通知计划">
+    <AdminTableIndex />
     <el-table-column label="通知 / 创建时间" min-width="190">
       <template #default="{ row }">
         <b>{{ row.name }}</b><div class="gs-hint">{{ localTime(row.createdAt) }}</div>
@@ -72,6 +73,7 @@
         <el-button v-if="canSend && refreshable(detail)" type="primary" plain :loading="pending" @click="sync(detail.id)">核对企微发送结果</el-button>
       </div>
       <el-table :data="displayed" max-height="385">
+        <AdminTableIndex />
         <el-table-column label="服务群 / 群主" min-width="170">
           <template #default="{ row }">{{ row.groupName }}<div class="gs-hint">{{ row.ownerUserId }}</div></template>
         </el-table-column>
@@ -104,6 +106,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import AdminTableIndex from "../../components/AdminTableIndex.vue";
 import { computed, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { createOfficialWecomGroupMessageTask, refreshWecomGroupMessageTaskResult } from "../../services/admin";

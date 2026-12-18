@@ -14,12 +14,14 @@
     <el-alert type="warning" :closable="false" title="原指定群、群主和发送时间不沿用。角色及分论坛都为空时会匹配本届全部可通知群，请核实接收范围、正文中的人名日期和链接。" />
     <el-table v-if="source" v-loading="pending" :data="rows" row-key="id" max-height="400" class="plans"
       :empty-text="source === conferenceId ? '请选择其他会议' : '未找到可沿用的通知计划'">
+      <AdminTableIndex />
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="details">
             <div class="gs-msg">{{ row.content.text }}</div>
             <p v-if="row.content.linkUrl" class="gs-hint">{{ row.content.linkTitle }} · {{ row.content.linkUrl }}</p>
             <el-table v-if="row.preview" :data="row.preview.targets" max-height="220" size="small">
+              <AdminTableIndex />
               <el-table-column prop="groupName" label="本届服务群" min-width="160" />
               <el-table-column prop="guestName" label="嘉宾" width="110" />
               <el-table-column label="实际正文" min-width="220">
@@ -78,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import AdminTableIndex from "../../components/AdminTableIndex.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import ConferenceSelect from "../../components/selectors/ConferenceSelect.vue";

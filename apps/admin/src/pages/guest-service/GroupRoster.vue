@@ -32,6 +32,7 @@
   </div>
   <el-alert v-if="scope === 'free'" title="以下群尚未关联任何会议。请只选择本次会议的群，核对嘉宾和角色后保存。" :closable="false" />
   <el-table :data="filtered.slice((page-1)*size,page*size)" row-key="id">
+    <AdminTableIndex :page="page" :page-size="size" />
     <el-table-column v-if="canEdit" width="48" fixed="left">
       <template #header><el-checkbox :model-value="all" :indeterminate="selected.length > 0 && !all" aria-label="选择全部筛选结果" @change="toggleAll" /></template>
       <template #default="{ row }"><el-checkbox :model-value="checked.has(row.id)" :aria-label="row.name" @change="toggle(row.id)" /></template>
@@ -72,6 +73,7 @@
       <el-button :disabled="!missingRows.length" @click="downloadMissing">下载筛选名单</el-button>
     </div>
     <el-table :data="missingRows" max-height="350" empty-text="当前没有符合条件的嘉宾">
+      <AdminTableIndex />
       <el-table-column prop="name" label="嘉宾" min-width="105" />
       <el-table-column label="报名编号" prop="registrationNo" min-width="170" />
       <el-table-column label="角色" min-width="130">
@@ -97,6 +99,7 @@
     </div>
     <p class="gs-hint">可选择报名人或直接填写姓名。只有已绑定微信的报名人能提交回执。{{ suggested ? '已按姓名建议匹配 ' + suggested + ' 人，请逐一核对报名编号。' : '' }}</p>
     <el-table :data="rows.slice((editPage-1)*10,editPage*10)" row-key="groupId">
+      <AdminTableIndex :page="editPage" :page-size="10" />
       <el-table-column prop="groupName" label="目标群" min-width="160" />
       <el-table-column v-if="data.canViewAttendees" label="关联报名人" min-width="220">
         <template #default="{ row }">
@@ -128,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import AdminTableIndex from "../../components/AdminTableIndex.vue";
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { navigateTo } from "../../router";
