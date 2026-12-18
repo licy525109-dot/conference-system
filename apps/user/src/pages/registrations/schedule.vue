@@ -5,18 +5,19 @@
         <view class="page-heading__copy">
           <text class="page-title">我的会务安排</text>
         </view>
-        <button class="refresh-button" :disabled="loading" :aria-label="loading ? '同步中' : '刷新安排'" title="刷新安排" @click="load"><wd-icon name="refresh" size="22px" /></button>
+        <button class="refresh-button" :disabled="loading || saving" :aria-label="loading ? '同步中' : '刷新安排'" title="刷新安排" @click="load"><wd-icon name="refresh" size="22px" /></button>
       </view>
 
-      <LoadingState v-if="loading && items.length === 0" title="正在同步安排" />
-      <ErrorState v-else-if="error && items.length === 0" :message="error" primary-text="重新加载" @retry="load" />
+      <LoadingState v-if="loading && !entries.length" title="正在同步安排" />
+      <ErrorState v-else-if="error && !entries.length" :message="error" primary-text="重新加载" @retry="load" />
       <EmptyState
-        v-else-if="items.length === 0"
+        v-else-if="!entries.length"
         title="暂无已发布安排"
         mark="排"
       />
 
       <template v-else>
+      <text v-if="error" class="load-warning">{{ error }}</text>
       <scroll-view v-if="conferences.length > 1" class="conference-switch" scroll-x :show-scrollbar="false">
         <view class="conference-switch__inner">
           <button
@@ -45,7 +46,8 @@
             </view>
           </view>
           <view class="publish-meta">
-            <text>{{ selectedConferenceItems.length }} 项已发布</text>
+            <text v-if="selectedConferenceNotices.length">{{ selectedConferenceNotices.length }} 条会务通知</text>
+            <text v-if="selectedConferenceItems.length">{{ selectedConferenceItems.length }} 项安排</text>
             <text v-if="latestPublishedAt">更新于 {{ formatShortTime(latestPublishedAt) }}</text>
           </view>
         </view>
@@ -69,6 +71,28 @@
         </scroll-view>
       </view>
 
+      <view v-if="visibleNotices.length" class="schedule-section">
+        <text class="section-title">{{ currentAttendee?.name }}的会务通知</text>
+        <view v-for="notice in visibleNotices" :key="notice.taskId" class="notice">
+          <view class="notice-meta">
+            <text>{{ formatShortTime(notice.sentAt) }}</text>
+            <text>{{ notice.response ? '已回复，可改选' : '请回复' }}</text>
+          </view>
+          <text class="notice-body" selectable>{{ notice.text }}</text>
+          <view class="notice-actions">
+            <button
+              v-for="option in receiptOptions"
+              :key="option.value"
+              class="notice-option"
+              :class="{ selected: notice.response === option.value }"
+              :aria-pressed="notice.response === option.value"
+              :disabled="loading || saving"
+              @click="respond(notice, option.value)"
+            >{{ notice.response === option.value ? '✓ ' : '' }}{{ option.label }}</button>
+          </view>
+        </view>
+      </view>
+
       <scroll-view v-if="days.length > 1" class="day-switch" scroll-x :show-scrollbar="false">
         <view class="day-switch__inner">
           <button
@@ -84,7 +108,7 @@
         </view>
       </scroll-view>
 
-      <view class="schedule-section">
+      <view v-if="selectedAttendeeItems.length" class="schedule-section">
         <view class="section-heading">
           <view>
             <text class="section-title">{{ currentAttendee?.name }}的安排</text>
@@ -119,7 +143,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { onLoad } from "@dcloudio/uni-app";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import CustomTabbar from "@/components/CustomTabbar.vue";
 import WechatProfilePrompt from "@/components/WechatProfilePrompt.vue";
 import EmptyState from "@/components/ui/EmptyState.vue";
@@ -128,18 +152,30 @@ import LoadingState from "@/components/ui/LoadingState.vue";
 import GuestSchedulePresentation from "@/components/GuestSchedulePresentation.vue";
 import { useCmsPageTheme } from "@/composables/useCmsPageTheme";
 import { clearExpiredAuthSession, EXPIRED_LOGIN_REENTRY_MESSAGE, isAuthSessionExpiredError } from "@/services/auth";
+import { ApiRequestError } from "@/services/request";
 import {
   getGuestScheduleSubscriptionConfig,
+  getMyGuestNotices,
   getMyGuestSchedules,
+  respondToGuestNotice,
   subscribeGuestScheduleUpdates,
+  type GuestReceiptResponse,
   type GuestScheduleSubscriptionConfig,
+  type MyGuestNotice,
   type MyGuestScheduleItem
 } from "@/services/guest-schedule";
 
 const items = ref<MyGuestScheduleItem[]>([]);
+const notices = ref<MyGuestNotice[]>([]);
+const receiptOptions: { value: GuestReceiptResponse; label: string }[] = [
+  { value: "ACK", label: "我已知晓" },
+  { value: "ATTEND", label: "确认出席" },
+  { value: "HELP", label: "需要协助" }
+];
+const saving = ref(false);
+const entries = computed(() => [...notices.value, ...items.value]);
 const loading = ref(false);
 const error = ref("");
-const initialConferenceId = ref("");
 const selectedConferenceId = ref("");
 const selectedAttendeeId = ref("");
 const selectedDay = ref("");
@@ -149,15 +185,16 @@ const subscribed = ref(false);
 const { refreshTheme } = useCmsPageTheme("my-registrations");
 
 const conferences = computed(() => {
-  const seen = new Map<string, MyGuestScheduleItem["conference"]>();
-  for (const item of items.value) seen.set(item.conference.id, item.conference);
+  const seen = new Map<string, MyGuestNotice["conference"]>();
+  for (const item of entries.value) seen.set(item.conference.id, item.conference);
   return Array.from(seen.values());
 });
 const selectedConference = computed(() => conferences.value.find((item) => item.id === selectedConferenceId.value) ?? conferences.value[0]);
 const selectedConferenceItems = computed(() => items.value.filter((item) => item.conference.id === selectedConference.value?.id));
+const selectedConferenceNotices = computed(() => notices.value.filter((item) => item.conference.id === selectedConference.value?.id));
 const attendees = computed(() => {
   const seen = new Map<string, { id: string; name: string; registrationNo: string }>();
-  for (const item of selectedConferenceItems.value) {
+  for (const item of [...selectedConferenceNotices.value, ...selectedConferenceItems.value]) {
     seen.set(item.attendee.id, {
       id: item.attendee.id,
       name: item.attendee.name,
@@ -167,12 +204,8 @@ const attendees = computed(() => {
   return Array.from(seen.values());
 });
 const currentAttendee = computed(() => attendees.value.find((item) => item.id === selectedAttendeeId.value) ?? attendees.value[0]);
-const selectedAttendeeItems = computed(() => {
-  const attendeeId = currentAttendee.value?.id;
-  if (!attendeeId) return selectedConferenceItems.value;
-  const matching = selectedConferenceItems.value.filter((item) => item.attendee.id === attendeeId);
-  return matching.length > 0 ? matching : selectedConferenceItems.value;
-});
+const selectedAttendeeItems = computed(() => selectedConferenceItems.value.filter((item) => item.attendee.id === currentAttendee.value?.id));
+const visibleNotices = computed(() => selectedConferenceNotices.value.filter((item) => item.attendee.id === currentAttendee.value?.id));
 const days = computed(() => {
   const keys = Array.from(new Set(selectedAttendeeItems.value.map((item) => dayKey(item.startsAt))));
   return keys.sort().map((key) => ({ key, label: dayLabel(key), weekday: weekdayLabel(key) }));
@@ -196,26 +229,32 @@ watch([selectedConferenceId, selectedAttendeeId], () => {
 });
 
 onLoad((query) => {
-  initialConferenceId.value = String(query?.conferenceId || "");
+  selectedConferenceId.value = String(query?.conferenceId || "");
   void refreshTheme();
-  void load();
 });
+onShow(() => { void load(); });
 
 async function load() {
-  if (loading.value) return;
+  if (loading.value || saving.value) return;
   loading.value = true;
   error.value = "";
   try {
-    const [scheduleItems, config] = await Promise.all([
+    const [schedules, messages, config] = await Promise.allSettled([
       getMyGuestSchedules(),
-      getGuestScheduleSubscriptionConfig().catch(() => null)
+      getMyGuestNotices(),
+      getGuestScheduleSubscriptionConfig()
     ]);
-    items.value = scheduleItems;
-    subscriptionConfig.value = config;
-    const requested = initialConferenceId.value;
-    initializeSelection(scheduleItems, requested);
+    for (const result of [schedules, messages, config]) {
+      if (result.status === "rejected" && isAuthSessionExpiredError(result.reason)) throw result.reason;
+    }
+    items.value = schedules.status === "fulfilled" ? schedules.value : [];
+    notices.value = messages.status === "fulfilled" ? messages.value : [];
+    subscriptionConfig.value = config.status === "fulfilled" ? config.value : null;
+    if (schedules.status === "rejected") error.value = "会务安排加载失败，请刷新重试";
+    else if (messages.status === "rejected") error.value = "会务通知加载失败，请刷新重试";
   } catch (err) {
-    console.error("[GUEST_SCHEDULE_LOAD_ERROR]", err);
+    notices.value = [];
+    items.value = [];
     if (isAuthSessionExpiredError(err)) {
       clearExpiredAuthSession();
       error.value = EXPIRED_LOGIN_REENTRY_MESSAGE;
@@ -227,15 +266,28 @@ async function load() {
   }
 }
 
-function initializeSelection(scheduleItems: MyGuestScheduleItem[], requestedConferenceId: string) {
-  const requestedExists = scheduleItems.some((item) => item.conference.id === requestedConferenceId);
-  const conferenceId = requestedExists ? requestedConferenceId : scheduleItems[0]?.conference.id || "";
-  const conferenceItems = scheduleItems.filter((item) => item.conference.id === conferenceId);
-  const attendeeId = conferenceItems[0]?.attendee.id || "";
-  const attendeeItems = conferenceItems.filter((item) => item.attendee.id === attendeeId);
-  selectedConferenceId.value = conferenceId;
-  selectedAttendeeId.value = attendeeId;
-  selectedDay.value = attendeeItems[0] ? dayKey(attendeeItems[0].startsAt) : "";
+async function respond(notice: MyGuestNotice, response: GuestReceiptResponse) {
+  if (saving.value || loading.value || notice.response === response) return;
+  saving.value = true;
+  try {
+    const result = await respondToGuestNotice(notice.taskId, notice.attendee.id, response);
+    notice.response = result.response;
+    uni.showToast({ title: "回执已提交", icon: "success" });
+  } catch (err) {
+    if (isAuthSessionExpiredError(err)) {
+      clearExpiredAuthSession();
+      notices.value = [];
+      items.value = [];
+      error.value = EXPIRED_LOGIN_REENTRY_MESSAGE;
+    } else if (err instanceof ApiRequestError && err.statusCode === 404) {
+      notices.value = notices.value.filter((item) => item !== notice);
+      error.value = "通知已失效，请刷新查看最新安排";
+    } else {
+      uni.showToast({ title: "回执未提交，请重试", icon: "none" });
+    }
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function subscribe() {
@@ -316,6 +368,13 @@ function formatShortTime(value: string) {
 .day-option text:first-child { font-size: 14px; }
 .day-option text:last-child { font-size: 18px; font-weight: 700; }
 .schedule-section { margin-top: 24px; }
+.load-warning { display: block; margin-bottom: 16px; color: var(--ui-color-danger, #b83232); font-size: 16px; }
+.notice { padding: 16px 0 20px; border-bottom: 1px solid var(--ui-color-border, #e2e5e9); }
+.notice-meta { display: flex; justify-content: space-between; color: var(--ui-color-muted, #667080); font-size: 14px; }
+.notice-body { display: block; margin: 10px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.notice-option { flex: 1 0 auto; min-height: 44px; margin: 0; padding: 9px 6px; border: 1px solid var(--ui-color-border, #e2e5e9); border-radius: 4px; background: #fff; color: var(--ui-color-text, #18202d); font-size: 16px; line-height: 1.5; }
+.notice-option.selected { border-color: var(--ui-color-primary, #99732c); background: var(--ui-color-primary-soft, #f7f1e5); color: var(--ui-color-primary, #99732c); font-weight: 600; }
 .section-heading { align-items: flex-start; padding-bottom: 20px; }
 .section-heading > view { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .section-title { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }

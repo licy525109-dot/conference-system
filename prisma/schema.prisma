@@ -1051,6 +1051,12 @@ model GuestScheduleSyncRun {
 }
 
 model WecomCustomerGroup {
+  guestAttendeeId String?
+  guestName       String?
+  guestRoles      String[] @default([])
+  guestForum      String?
+  guestAttendee   RegistrationAttendee? @relation(fields: [guestAttendeeId], references: [id], onDelete: SetNull)
+
   id            String                    @id @default(cuid())
   integrationId String
   conferenceId  String?
@@ -1077,6 +1083,7 @@ model WecomCustomerGroup {
   @@index([status])
   @@index([syncStatus])
   @@index([lastSyncedAt])
+  @@unique([conferenceId, guestAttendeeId])
   @@map("wecom_customer_groups")
 }
 
@@ -2233,6 +2240,8 @@ model Registration {
 }
 
 model RegistrationAttendee {
+  serviceGroups            WecomCustomerGroup[]
+  serviceReceipts          GuestServiceReceipt[]
   id                       String                       @id @default(cuid())
   registrationId           String
   guestProfileId           String?
@@ -2634,7 +2643,41 @@ model GroupWelcomeTemplate {
   @@map("group_welcome_templates")
 }
 
+model GuestServiceTemplate {
+  id             String   @id @default(cuid())
+  name           String
+  text           String
+  roles          String[] @default([])
+  forum          String   @default("")
+  requireReceipt Boolean  @default(false)
+  linkUrl        String   @default("")
+  linkTitle      String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("guest_service_templates")
+}
+
+model GuestServiceReceipt {
+  id         String                   @id @default(cuid())
+  taskId     String
+  attendeeId String
+  userId     String
+  response   String
+  updatedAt  DateTime                 @updatedAt
+  task       CustomerGroupMessageTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  attendee   RegistrationAttendee     @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, attendeeId])
+  @@index([attendeeId])
+  @@map("guest_service_receipts")
+}
+
 model CustomerGroupMessageTask {
+  scheduledAt        DateTime?
+  guestPlan          Json?
+  receipts           GuestServiceReceipt[]
+
   id                 String                     @id @default(cuid())
   name               String
   conferenceId       String?
@@ -2663,6 +2706,7 @@ model CustomerGroupMessageTask {
   @@index([wecomTaskId])
   @@index([wecomMsgId])
   @@index([createdAt])
+  @@index([status, scheduledAt])
   @@map("customer_group_message_tasks")
 }
 

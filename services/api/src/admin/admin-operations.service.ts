@@ -175,11 +175,12 @@ export class AdminOperationsService {
     return ok(formatDateFields(item));
   }
 
+  // Legacy customer-group permissions must never expose or mutate guest service plans.
   async listCustomerGroupMessageTasks(query: Record<string, unknown>) {
     const { page, pageSize, skip } = readPage(query);
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.customerGroupMessageTask.findMany({ orderBy: { createdAt: "desc" }, skip, take: pageSize, include: { logs: true, conference: { select: { title: true } } } }),
-      this.prisma.customerGroupMessageTask.count()
+      this.prisma.customerGroupMessageTask.findMany({ where: {guestPlan: {equals: Prisma.DbNull}}, orderBy: { createdAt: "desc" }, skip, take: pageSize, include: { logs: true, conference: { select: { title: true } } } }),
+      this.prisma.customerGroupMessageTask.count({where: {guestPlan: {equals: Prisma.DbNull}}})
     ]);
     return ok({ items: items.map((item) => ({ ...formatDateFields(item), conferenceTitle: item.conference?.title ?? null, logCount: item.logs.length })), total, page, pageSize });
   }
@@ -203,16 +204,16 @@ export class AdminOperationsService {
   }
 
   async createWecomCustomerGroupTask(id: string, admin: CurrentAdmin) {
-    const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id } });
+    const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id, guestPlan: { equals: Prisma.DbNull } } });
     if (!task) throw new NotFoundException("Customer group message task not found");
     if (!isEnabled("WECOM_CUSTOMER_GROUP_ENABLED")) {
-      const updated = await this.prisma.customerGroupMessageTask.update({ where: { id }, data: { status: CustomerGroupMessageStatus.FAILED } });
+      const updated = await this.prisma.customerGroupMessageTask.update({ where: { id, guestPlan: { equals: Prisma.DbNull } }, data: { status: CustomerGroupMessageStatus.FAILED } });
       return ok({ task: formatDateFields(updated), result: { created: false, reason: "WECOM_CUSTOMER_GROUP_ENABLED=false" } });
     }
     const groupIds = readStringArray(task.targetGroupIds);
     const groups = groupIds.length ? await this.prisma.customerGroup.findMany({ where: { id: { in: groupIds } } }) : await this.prisma.customerGroup.findMany({ take: 100 });
     const updated = await this.prisma.customerGroupMessageTask.update({
-      where: { id },
+      where: { id, guestPlan: { equals: Prisma.DbNull } },
       data: {
         status: CustomerGroupMessageStatus.WAITING_CONFIRM,
         wecomTaskId: `reserved_${id}`,
@@ -231,13 +232,13 @@ export class AdminOperationsService {
   }
 
   async cancelCustomerGroupMessageTask(id: string, admin: CurrentAdmin) {
-    const updated = await this.prisma.customerGroupMessageTask.update({ where: { id }, data: { status: CustomerGroupMessageStatus.CANCELLED } });
+    const updated = await this.prisma.customerGroupMessageTask.update({ where: { id, guestPlan: { equals: Prisma.DbNull } }, data: { status: CustomerGroupMessageStatus.CANCELLED } });
     await this.writeAudit(admin, AuditAction.UPDATE, "CustomerGroupMessageTask", id, "Cancel customer group message task");
     return ok(formatDateFields(updated));
   }
 
   async getCustomerGroupMessageTaskResult(id: string) {
-    const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id }, include: { logs: { include: { group: true } } } });
+    const task = await this.prisma.customerGroupMessageTask.findUnique({ where: { id, guestPlan: { equals: Prisma.DbNull } }, include: { logs: { include: { group: true } } } });
     if (!task) throw new NotFoundException("Customer group message task not found");
     return ok({
       task: formatDateFields(task),

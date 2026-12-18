@@ -21,7 +21,7 @@ export class WecomCustomerGroupService {
     const keyword = typeof query.keyword === "string" ? query.keyword.trim() : "";
     const where: Prisma.WecomCustomerGroupWhereInput = keyword ? { name: { contains: keyword, mode: "insensitive" } } : {};
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.wecomCustomerGroup.findMany({ where, orderBy: { updatedAt: "desc" }, skip, take: pageSize, include: { conference: { select: { title: true } } } }),
+      this.prisma.wecomCustomerGroup.findMany({ where, orderBy: [{ updatedAt: "desc" }, {id:"asc"}], skip, take: pageSize, omit: { guestAttendeeId: true, guestName: true, guestRoles: true, guestForum: true, rawPayload: true }, include: { conference: { select: { title: true } } } }),
       this.prisma.wecomCustomerGroup.count({ where })
     ]);
     return ok({ items: items.map((item) => ({ ...formatDateFields(item), conferenceTitle: item.conference?.title ?? null })), total, page, pageSize });
@@ -31,40 +31,45 @@ export class WecomCustomerGroupService {
     const integration = await this.config.ensureDefaultIntegration();
     if (!integration.enabled) return ok({ synced: 0, skippedReason: "请先启用企微客户群能力" });
     const token = await this.tokenService.getConfiguredAccessToken(integration, true);
+    const startedAt = new Date();
     const groups = await this.client.listCustomerGroups(token.accessToken);
     let synced = 0;
+    let unavailable = 0;
     for (const group of groups) {
       const chatId = firstString(group, ["chat_id", "chatId"]);
       if (!chatId) continue;
-      const owner = group.owner as Record<string, unknown> | undefined;
+      const detailUnavailable = group.detailUnavailable === true;
+      if (detailUnavailable) unavailable += 1;
+      const owner = typeof group.owner === "object" && group.owner ? group.owner as Record<string, unknown> : undefined;
+      const ownerUserId = firstString(group, ["owner", "owner_userid"]) || firstString(owner, ["userid"]);
+      const member = ownerUserId && Array.isArray(group.member_list)
+        ? group.member_list.find((row) => row && row.userid === ownerUserId && (row.type == null || row.type === 1))
+        : undefined;
+      const fields = {
+        ownerUserId: ownerUserId || null,
+        ownerName: firstString(owner, ["name"]) || firstString(member, ["name"]) || null,
+        status: normalizeGroupStatus(group.status),
+        syncStatus: detailUnavailable ? "DETAIL_UNAVAILABLE" : "SYNCED",
+        lastSyncedAt: new Date(),
+        rawPayload: group as Prisma.InputJsonValue
+      };
+      const name = firstString(group, ["name"]);
       await this.prisma.wecomCustomerGroup.upsert({
         where: { chatId },
-        update: {
-          name: firstString(group, ["name"]) || chatId,
-          ownerUserId: firstString(group, ["owner", "owner_userid"]) || firstString(owner, ["userid"]),
-          ownerName: firstString(owner, ["name"]),
-          status: normalizeGroupStatus(group.status),
-          syncStatus: "SYNCED",
-          lastSyncedAt: new Date(),
-          rawPayload: group as Prisma.InputJsonValue
-        },
-        create: {
-          integrationId: integration.id,
-          chatId,
-          name: firstString(group, ["name"]) || chatId,
-          ownerUserId: firstString(group, ["owner", "owner_userid"]) || firstString(owner, ["userid"]),
-          ownerName: firstString(owner, ["name"]),
-          status: normalizeGroupStatus(group.status),
-          syncStatus: "SYNCED",
-          lastSyncedAt: new Date(),
-          rawPayload: group as Prisma.InputJsonValue
-        }
+        update: { ...fields, name: name || undefined },
+        create: { ...fields, integrationId: integration.id, chatId, name: name || chatId }
       });
       synced += 1;
     }
+    // A group outside the current visibility scope is not necessarily dissolved.
+    // Keep its binding, but require a successful sync before sending to it again.
+    await this.prisma.wecomCustomerGroup.updateMany({
+      where: { integrationId: integration.id, lastSyncedAt: { lt: startedAt }, syncStatus: { in: ["SYNCED", "DETAIL_UNAVAILABLE"] } },
+      data: { syncStatus: "NOT_VISIBLE", status: "UNKNOWN" }
+    });
     await this.prisma.wecomIntegration.update({ where: { id: integration.id }, data: { lastGroupSyncedAt: new Date() } });
-    await this.writeAudit(admin, AuditAction.SYSTEM, "WecomCustomerGroup", null, "Sync WeCom customer groups", { synced, effectiveAuthMode: this.tokenService.getEffectiveMode(integration) });
-    return ok({ synced, effectiveAuthMode: this.tokenService.getEffectiveMode(integration) });
+    await this.writeAudit(admin, AuditAction.SYSTEM, "WecomCustomerGroup", null, "Sync WeCom customer groups", { synced, unavailable, effectiveAuthMode: this.tokenService.getEffectiveMode(integration) });
+    return ok({ synced, unavailable, effectiveAuthMode: this.tokenService.getEffectiveMode(integration) });
   }
 
   async bindConference(id: string, input: unknown, admin: CurrentAdmin) {
@@ -74,10 +79,14 @@ export class WecomCustomerGroupService {
       const conference = await this.prisma.conference.findUnique({ where: { id: conferenceId }, select: { id: true } });
       if (!conference) throw new BadRequestException("会议不存在");
     }
+    const current = await this.prisma.wecomCustomerGroup.findUnique({ where: { id }, select: { conferenceId: true } });
+    if (!current) throw new NotFoundException("客户群不存在");
     const group = await this.prisma.wecomCustomerGroup.update({
-      where: { id },
+      where: { id, conferenceId: current.conferenceId },
+      omit: { guestAttendeeId: true, guestName: true, guestRoles: true, guestForum: true, rawPayload: true },
       data: {
         conferenceId,
+        ...(current.conferenceId !== conferenceId ? { guestName: null, guestAttendeeId: null, guestRoles: [], guestForum: null } : {}),
         ...(typeof body.groupQrUrl !== "undefined" ? { groupQrUrl: readNullableString(body.groupQrUrl) } : {}),
         ...(typeof body.joinLink !== "undefined" ? { joinLink: readNullableString(body.joinLink) } : {})
       }
@@ -115,7 +124,9 @@ function firstString(record: Record<string, unknown> | undefined, keys: string[]
 }
 
 function normalizeGroupStatus(status: unknown): string {
-  if (status === 0 || status === "0" || status === "ACTIVE") return "ACTIVE";
-  if (status === 1 || status === "1" || status === "DISMISSED") return "DISMISSED";
+  // The numeric status describes owner handover, not dissolution of the group.
+  if (status === 0 || status === "0" || status === 3 || status === "3" || status === "ACTIVE") return "ACTIVE";
+  if (status === 1 || status === "1" || status === 2 || status === "2") return "TRANSFERRING";
+  if (status === "DISMISSED") return "DISMISSED";
   return "UNKNOWN";
 }

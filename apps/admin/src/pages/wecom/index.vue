@@ -60,9 +60,9 @@
             <el-col :span="12"><el-form-item><template #label>回调 EncodingAESKey<FieldHelp content="填写到企业微信回调配置中的 EncodingAESKey，保存后加密存储，不返回明文。" /></template><el-input v-model="configForm.callbackEncodingAesKey" :placeholder="secretPlaceholder('callbackEncodingAesKey')" show-password /></el-form-item></el-col>
             <el-col :span="12"><el-form-item><template #label>客户联系回调 URL<FieldHelp content="复制到企业微信「客户联系」接收事件服务器配置中。" /></template><el-input v-model="configForm.customerContactCallbackUrl" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item><template #label>应用回调 URL<FieldHelp content="复制到企业微信自建应用的接收消息/事件服务器配置中。" /></template><el-input v-model="configForm.appCallbackUrl" /></el-form-item></el-col>
-            <el-col :span="24"><el-divider content-position="left">群机器人直发配置</el-divider></el-col>
+            <el-col :span="24"><el-divider content-position="left">内部群机器人配置（不用于客户群群发）</el-divider></el-col>
             <el-col :span="12"><el-form-item label="启用群机器人"><el-switch v-model="configForm.groupRobotEnabled" active-text="启用 Webhook 直发" /></el-form-item></el-col>
-            <el-col :span="12"><el-form-item><template #label>目标群名称<FieldHelp content="用于后台识别 webhook 属于哪个客户群；实际发送以 webhook 所在群为准。" /></template><el-input v-model="configForm.groupRobotName" placeholder="如：2026 会议客户群" /></el-form-item></el-col>
+            <el-col :span="12"><el-form-item><template #label>目标群名称<FieldHelp content="用于后台识别内部通知群。外部嘉宾服务群请通过官方任务发送。" /></template><el-input v-model="configForm.groupRobotName" placeholder="如：内部运营提醒群" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item><template #label>机器人 Webhook URL<FieldHelp content="企业微信群机器人 webhook，保存后加密存储，接口只返回脱敏状态。" /></template><el-input v-model="configForm.groupRobotWebhookUrl" :placeholder="secretPlaceholder('groupRobotWebhookUrl')" show-password /></el-form-item></el-col>
             <el-col :span="12"><el-form-item><template #label>机器人 Secret<FieldHelp content="如群机器人启用了签名，可填写 Secret；保存后加密存储。" /></template><el-input v-model="configForm.groupRobotSecret" :placeholder="secretPlaceholder('groupRobotSecret')" show-password /></el-form-item></el-col>
             <el-col :span="24"><el-form-item label="备注"><el-input v-model="configForm.remark" type="textarea" :rows="3" /></el-form-item></el-col>
@@ -92,7 +92,7 @@
         </div>
       </div>
       <el-empty v-if="!config.enabled" description="请先完成企微接入配置，然后同步企业微信客户群。" />
-      <el-table v-else :data="groups" border>
+      <el-table v-else :data="groups.slice((groupPage - 1) * 50, groupPage * 50)" border>
         <AdminTableIndex />
         <el-table-column prop="name" label="客户群" min-width="180" />
         <el-table-column prop="chatId" label="chat_id" min-width="180" />
@@ -114,6 +114,7 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-model:current-page="groupPage" layout="total, prev, pager, next" hide-on-single-page :page-size="50" :total="groups.length" />
     </section>
 
     <section v-else-if="section === 'welcome'" class="table-panel">
@@ -134,23 +135,12 @@
     </section>
 
     <section v-else-if="section === 'tasks'" class="table-panel">
-      <div class="mode-grid">
-        <div class="mode-card">
-          <strong>A. 群机器人 / Webhook 直发（默认）</strong>
-          <span>直接向已配置 webhook 的外部客户群发送，errcode=0 才会标记成功。</span>
-        </div>
-        <div class="mode-card">
-          <strong>B. 客户群群发官方任务（高级）</strong>
-          <span>需要群主/成员在企业微信客户端确认，不再作为默认推荐路径。</span>
-        </div>
+      <div class="risk-note">
+        官方群发按群主分别提交。群主需在企微确认，群发额度由企微管理员在「群发助手」中设置。
+        <el-button link type="primary" @click="navigateTo('/wecom/guest-service')">按嘉宾角色通知或定时发送 →</el-button>
       </div>
-      <div class="risk-note">机器人发送成功以企业微信 webhook 返回 errcode=0 为准。若返回成功但群内无消息，请检查 webhook 是否属于目标群、机器人是否被移除、群是否支持机器人和素材格式是否合规。</div>
       <div class="task-form">
         <el-input v-model="taskForm.name" placeholder="群发任务名称" />
-        <el-radio-group v-model="taskForm.sendMode">
-          <el-radio-button label="GROUP_WEBHOOK">群机器人直发</el-radio-button>
-          <el-radio-button label="CUSTOMER_GROUP">客户群群发（高级）</el-radio-button>
-        </el-radio-group>
         <ConferenceSelect v-model="taskForm.conferenceId" placeholder="会议（可选）" />
         <el-radio-group v-model="taskForm.targetScope">
           <el-radio-button label="SELECTED_GROUPS">指定客户群</el-radio-button>
@@ -181,7 +171,6 @@
         <el-input v-if="taskForm.messageType === 'MINIPROGRAM'" v-model="taskForm.linkTitle" placeholder="小程序卡片标题" />
         <el-input v-if="taskForm.messageType === 'MINIPROGRAM'" v-model="taskForm.appid" placeholder="小程序 appid" />
         <el-input v-if="taskForm.messageType === 'MINIPROGRAM'" v-model="taskForm.pagePath" placeholder="小程序页面路径" />
-        <el-switch v-model="taskForm.allowMemberModifyRange" active-text="允许成员修改发送范围" />
         <el-input v-model="taskForm.remark" placeholder="备注" />
         <div class="action-row">
           <el-button type="primary" @click="saveTask">创建任务</el-button>
@@ -208,8 +197,8 @@
         <el-table-column prop="lastRefreshedAt" label="最近刷新" min-width="170" />
         <el-table-column label="操作" width="260">
           <template #default="{ row }">
-            <el-button size="small" type="primary" @click="createTask(row)">{{ row.sendMode === 'GROUP_WEBHOOK' ? '机器人发送' : '创建企微任务' }}</el-button>
-            <el-button size="small" @click="refreshTask(row.id)">刷新结果</el-button>
+            <el-button v-if="row.status === 'DRAFT' && row.sendMode === 'CUSTOMER_GROUP'" size="small" type="primary" @click="createTask(row)">创建企微任务</el-button>
+            <el-button v-if="['WAITING_CONFIRM','PARTIAL_FAILED'].includes(row.status)" size="small" @click="refreshTask(row.id)">刷新结果</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -279,6 +268,7 @@ type AnyRecord = Record<string, any>;
 
 const config = ref<AnyRecord>({});
 const groups = ref<AnyRecord[]>([]);
+const groupPage = ref(1);
 const tasks = ref<AnyRecord[]>([]);
 const logs = ref<AnyRecord[]>([]);
 const callbackEvents = ref<AnyRecord[]>([]);
@@ -315,7 +305,7 @@ const configForm = reactive({
 const welcomeForm = reactive({ name: "", contentText: "{\"text\":\"欢迎加入会议客户群\",\"agendaUrl\":\"\",\"aiAssistantUrl\":\"\",\"advisorPhone\":\"\"}" });
 const taskForm = reactive({
   name: "",
-  sendMode: "GROUP_WEBHOOK",
+  sendMode: "CUSTOMER_GROUP",
   conferenceId: "",
   targetScope: "SELECTED_GROUPS",
   targetGroupIds: [] as string[],
@@ -411,9 +401,16 @@ async function loadConfig() {
 }
 
 async function loadGroups() {
-  const result = await listWecomCustomerGroups({ page: 1, pageSize: 50, keyword: groupKeyword.value });
-  groups.value = result.items;
-  for (const item of result.items) {
+  const items: AnyRecord[] = [];
+  const keyword = section.value === "tasks" ? "" : groupKeyword.value;
+  for (let page = 1; ; page++) {
+    const result = await listWecomCustomerGroups({ page, pageSize: 100, keyword });
+    items.push(...result.items);
+    if (!result.items.length || items.length >= result.total || result.items.length < 100) break;
+  }
+  groups.value = items;
+  if (groupPage.value > Math.ceil(items.length / 50)) groupPage.value = 1;
+  for (const item of items) {
     bindForms[String(item.id)] = String(item.conferenceId || "");
     bindQrForms[String(item.id)] = String(item.groupQrUrl || "");
     bindJoinForms[String(item.id)] = String(item.joinLink || "");
@@ -427,7 +424,7 @@ async function loadWelcome() {
 }
 
 async function loadTasks() {
-  if (groups.value.length === 0) await loadGroups();
+  await loadGroups();
   if (materialAssets.value.length === 0) await loadMaterials();
   tasks.value = (await listWecomGroupMessageTasks({ page: 1, pageSize: 50 })).items;
 }
@@ -526,7 +523,7 @@ async function saveTask() {
     ...buildWecomMessagePayload()
   });
   taskForm.name = "";
-  taskForm.sendMode = "GROUP_WEBHOOK";
+
   await loadTasks();
   ElMessage.success("群发任务已创建");
 }
@@ -536,6 +533,7 @@ async function sendTestTask() {
     ElMessage.warning("请选择至少一个测试客户群");
     return;
   }
+  await ElMessageBox.confirm("将为选中的 " + taskForm.targetGroupIds.length + " 个群创建真实企微测试任务，群主仍需确认。", "提交测试任务", {type: "warning"});
   lastResult.value = JSON.stringify(
     await testSendWecomGroupMessageTask({
       name: taskForm.name || "企微客户群测试发送",
@@ -578,12 +576,9 @@ function buildWecomMessagePayload() {
 }
 
 async function createTask(row: AnyRecord) {
-  const isRobot = row.sendMode === "GROUP_WEBHOOK";
   await ElMessageBox.confirm(
-    isRobot
-      ? "将调用已配置的企业微信群机器人 Webhook。只有企业微信返回 errcode=0 才会标记发送成功。"
-      : "企业微信群发任务创建后通常需要群主或成员在企业微信中确认后才会真正发送，请确认内容准确。",
-    isRobot ? "机器人发送" : "创建企微群发任务",
+    "请核对任务「" + row.name + "」的内容和发送范围。提交后，需要群主在企微确认才会发送。",
+    "创建企微任务",
     { type: "warning" }
   );
   lastResult.value = JSON.stringify(await createOfficialWecomGroupMessageTask(String(row.id)), null, 2);
@@ -634,8 +629,8 @@ function authModeText(value: string) {
 function statusText(value: string) {
   const map: Record<string, string> = {
     DRAFT: "草稿",
-    CREATED: "已创建",
-    WAITING_CONFIRM: "待成员确认",
+    CREATED: "待定时执行",
+    WAITING_CONFIRM: "待确认或待核实",
     SENDING: "发送中",
     SENT: "已发送",
     PARTIAL_FAILED: "部分失败",
@@ -662,32 +657,6 @@ function sendModeText(value: string) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
-}
-
-.mode-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.mode-card {
-  display: grid;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid var(--admin-border);
-  border-radius: 8px;
-  background: #f8fafc;
-}
-
-.mode-card.is-disabled {
-  opacity: 0.72;
-}
-
-.mode-card span {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.5;
 }
 
 .message-preview {

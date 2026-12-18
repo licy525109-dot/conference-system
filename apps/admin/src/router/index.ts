@@ -19,6 +19,7 @@ const CouponsPage = defineAsyncComponent(() => import("../pages/coupons/index.vu
 const CouponCampaignsPage = defineAsyncComponent(() => import("../pages/coupon-campaigns/index.vue"));
 const PromotionsPage = defineAsyncComponent(() => import("../pages/promotions/index.vue"));
 const NotificationsPage = defineAsyncComponent(() => import("../pages/notifications/index.vue"));
+const GuestServicePage = defineAsyncComponent(() => import("../pages/guest-service/index.vue"));
 const WecomPage = defineAsyncComponent(() => import("../pages/wecom/index.vue"));
 const AiKnowledgePage = defineAsyncComponent(() => import("../pages/ai/index.vue"));
 const MaterialsPage = defineAsyncComponent(() => import("../pages/materials/index.vue"));
@@ -97,6 +98,7 @@ export const routes: AdminRoute[] = [
   { path: "/notifications/logs", title: "发送日志", menuTitle: "发送日志", group: "通知中心", description: "通知发送明细、失败原因和跳过原因。", permission: "notification:view", component: NotificationsPage },
   { path: "/notifications/wechat-subscribe", title: "微信订阅消息", menuTitle: "微信订阅消息", group: "通知中心", badge: "辅助", description: "微信订阅消息模板映射和发送开关入口。", permission: "notification:view", component: NotificationsPage },
   { path: "/notifications/sms", title: "短信配置", menuTitle: "短信配置", group: "通知中心", badge: "辅助", description: "短信供应商、签名、模板和发送开关入口。", permission: "sms:view", component: NotificationsPage },
+  { path: "/wecom/guest-service", title: "嘉宾服务中心", menuTitle: "嘉宾服务中心", group: "企微客户群", description: "按嘉宾角色管理专属群、安排通知并核对回执", permission: "wecom:view", component: GuestServicePage },
   { path: "/wecom/config", title: "企微接入配置", menuTitle: "接入配置", group: "企微客户群", description: "企业微信接口配置、连接测试、回调地址和同步入口", permission: "wecom:view", component: WecomPage },
   { path: "/wecom/groups", title: "客户群列表", menuTitle: "客户群列表", group: "企微客户群", description: "同步和管理企业微信外部客户群", permission: "wecom:view", component: WecomPage },
   { path: "/wecom/bindings", title: "群绑定会议", menuTitle: "群绑定会议", group: "企微客户群", description: "将客户群绑定到会议和入群入口", permission: "wecom:write", component: WecomPage },

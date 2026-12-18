@@ -44,6 +44,29 @@ export interface GuestScheduleSubscriptionConfig {
   message: string;
 }
 
+export type GuestReceiptResponse = "ACK" | "ATTEND" | "HELP";
+export interface MyGuestNotice {
+  taskId: string;
+  text: string;
+  sentAt: string;
+  response: GuestReceiptResponse | null;
+  attendee: { id: string; name: string; registration: { registrationNo: string } };
+  conference: Omit<MyGuestScheduleItem["conference"], "coverImageUrl">;
+}
+
+export async function getMyGuestNotices(): Promise<MyGuestNotice[]> {
+  await ensureLogin();
+  const data = await request<{ items: MyGuestNotice[] }>("/guest-schedules/my/notices", { auth: true });
+  return data.items;
+}
+
+export async function respondToGuestNotice(taskId: string, attendeeId: string, response: GuestReceiptResponse) {
+  await ensureLogin();
+  return request<{ response: GuestReceiptResponse }>(`/guest-schedules/my/notices/${encodeURIComponent(taskId)}/receipt`, {
+    method: "POST", auth: true, data: { attendeeId, response }
+  });
+}
+
 export async function getMyGuestSchedules(conferenceId?: string): Promise<MyGuestScheduleItem[]> {
   await ensureLogin();
   const query = conferenceId ? `?conferenceId=${encodeURIComponent(conferenceId)}` : "";
