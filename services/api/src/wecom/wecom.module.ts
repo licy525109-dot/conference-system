@@ -19,10 +19,13 @@ import { AdminRegistrationAlertController } from "./admin-registration-alert.con
 import { GuestServiceCenter } from "./services/guest-service-center";
 import { GuestServiceWorker } from "./services/guest-service-worker";
 import { AdminGuestServiceController } from "./admin-guest-service.controller";
+import { AdminGuestAutomationController } from "./admin-guest-automation.controller";
+import { GuestAutomationService } from "./services/guest-automation.service";
 
 @Module({
   imports: [AdminModule],
   controllers: [
+    AdminGuestAutomationController,
     AdminGuestServiceController,
     AdminRegistrationAlertController,
     AdminWecomConfigController,
@@ -33,6 +36,7 @@ import { AdminGuestServiceController } from "./admin-guest-service.controller";
     WecomCallbackController
   ],
   providers: [
+    GuestAutomationService,
     GuestServiceCenter,
     GuestServiceWorker,
     AdminRegistrationAlertService,
